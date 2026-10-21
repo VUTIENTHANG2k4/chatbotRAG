@@ -13,12 +13,23 @@ import {
   saveActiveId,
   saveSession,
 } from "@/lib/sessions";
-import type { Session } from "@/lib/types";
+import { health as fetchHealth } from "@/lib/api";
+import type { HealthResponse, Session } from "@/lib/types";
 
 export default function Home() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeId, setActiveId] = useState<string>("");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [healthFailed, setHealthFailed] = useState(false);
+
+  // Render Free sleeps; the first health call also wakes it up.
+  useEffect(() => {
+    fetchHealth()
+      .then(setHealth)
+      .catch(() => setHealthFailed(true));
+  }, []);
 
   // Khởi tạo từ localStorage một lần (client-only)
   useEffect(() => {
@@ -61,6 +72,7 @@ export default function Home() {
     saveSession(s);
     setSessions((prev) => [s, ...prev]);
     setActiveId(s.id);
+    setDrawerOpen(false);
   }, []);
 
   const handleDelete = useCallback(
@@ -87,25 +99,27 @@ export default function Home() {
 
   const handleSelect = useCallback((id: string) => {
     setActiveId(id);
+    setDrawerOpen(false);
   }, []);
 
   return (
-    <div className="h-screen flex flex-col bg-slate-50">
-      <Header />
-      <div className="flex-1 flex min-h-0">
-        <SessionSidebar
-          sessions={sessions}
-          activeId={activeId}
-          open={sidebarOpen}
-          onToggle={() => setSidebarOpen((v) => !v)}
-          onSelect={handleSelect}
-          onNew={handleNew}
-          onDelete={handleDelete}
-        />
-        <ChatPanel
-          session={activeSession}
-          onUpdate={handleUpdate}
-        />
+    <div className="flex h-dvh bg-paper text-ink">
+      <SessionSidebar
+        sessions={sessions}
+        activeId={activeId}
+        open={sidebarOpen}
+        drawerOpen={drawerOpen}
+        health={health}
+        healthFailed={healthFailed}
+        onToggle={() => setSidebarOpen((v) => !v)}
+        onCloseDrawer={() => setDrawerOpen(false)}
+        onSelect={handleSelect}
+        onNew={handleNew}
+        onDelete={handleDelete}
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Header onMenu={() => setDrawerOpen(true)} onNew={handleNew} />
+        <ChatPanel session={activeSession} onUpdate={handleUpdate} health={health} />
       </div>
     </div>
   );

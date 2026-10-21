@@ -1,14 +1,29 @@
 "use client";
 
-import { MessageSquare, PanelLeftClose, PanelLeftOpen, Plus, Trash2 } from "lucide-react";
-import type { Session } from "@/lib/types";
+import {
+  BookOpen,
+  MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { HealthResponse, Session } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import Logo from "./Logo";
 
 interface Props {
   sessions: Session[];
   activeId: string;
+  /** Desktop: expanded (true) or icon rail (false). */
   open: boolean;
+  /** Mobile: drawer visible. */
+  drawerOpen: boolean;
+  health: HealthResponse | null;
+  healthFailed: boolean;
   onToggle: () => void;
+  onCloseDrawer: () => void;
   onSelect: (id: string) => void;
   onNew: () => void;
   onDelete: (id: string) => void;
@@ -32,129 +47,178 @@ export default function SessionSidebar({
   sessions,
   activeId,
   open,
+  drawerOpen,
+  health,
+  healthFailed,
   onToggle,
+  onCloseDrawer,
   onSelect,
   onNew,
   onDelete,
 }: Props) {
+  // Collapsed styles only apply from md up; the mobile drawer is always full.
+  const rail = !open;
+
   return (
-    <aside
-      className={cn(
-        "flex flex-col border-r border-slate-200 bg-white transition-all duration-200 shrink-0",
-        open ? "w-56" : "w-12",
-      )}
-    >
-      {/* Header */}
-      <div className="flex items-center justify-between px-2 py-3 border-b border-slate-100">
-        {open && (
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide pl-1">
-            Phiên hội thoại
-          </span>
+    <>
+      {/* Mobile scrim */}
+      <div
+        className={cn(
+          "fixed inset-0 z-30 bg-ink/40 transition-opacity md:hidden",
+          drawerOpen ? "opacity-100" : "pointer-events-none opacity-0",
         )}
-        <button
-          onClick={onToggle}
-          className={cn(
-            "p-1.5 rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition-colors",
-            !open && "mx-auto",
-          )}
-          aria-label={open ? "Thu gọn sidebar" : "Mở rộng sidebar"}
-        >
-          {open ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
-        </button>
-      </div>
+        onClick={onCloseDrawer}
+        aria-hidden
+      />
 
-      {/* Nút tạo phiên mới */}
-      <div className={cn("px-2 py-2", !open && "flex justify-center")}>
-        <button
-          onClick={onNew}
-          className={cn(
-            "flex items-center gap-2 rounded-lg transition-colors text-sm font-medium",
-            "bg-brand-600 text-white hover:bg-brand-700",
-            open ? "w-full px-3 py-2" : "p-2",
-          )}
-          aria-label="Phiên mới"
-        >
-          <Plus size={15} className="shrink-0" />
-          {open && <span>Phiên mới</span>}
-        </button>
-      </div>
-
-      {/* Danh sách phiên */}
-      {open && (
-        <div className="flex-1 overflow-y-auto py-1 px-2 space-y-0.5">
-          {sessions.length === 0 && (
-            <p className="text-xs text-slate-400 text-center pt-6 px-2">
-              Chưa có phiên nào
-            </p>
-          )}
-          {sessions.map((s) => {
-            const isActive = s.id === activeId;
-            return (
-              <div
-                key={s.id}
-                className={cn(
-                  "group flex items-start gap-2 rounded-lg px-2 py-2 cursor-pointer transition-colors",
-                  isActive
-                    ? "bg-brand-50 border border-brand-200 text-brand-900"
-                    : "hover:bg-slate-100 text-slate-700",
-                )}
-                onClick={() => onSelect(s.id)}
-              >
-                <MessageSquare
-                  size={14}
-                  className={cn(
-                    "mt-0.5 shrink-0",
-                    isActive ? "text-brand-600" : "text-slate-400",
-                  )}
-                />
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-medium leading-snug truncate">
-                    {s.title || "Phiên mới"}
-                  </p>
-                  <p className="text-[10px] text-slate-400 mt-0.5">
-                    {formatDate(s.createdAt)}
-                  </p>
-                </div>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(s.id);
-                  }}
-                  className={cn(
-                    "shrink-0 p-0.5 rounded text-slate-300 hover:text-red-500 transition-colors",
-                    "opacity-0 group-hover:opacity-100",
-                  )}
-                  aria-label="Xóa phiên"
-                >
-                  <Trash2 size={12} />
-                </button>
-              </div>
-            );
-          })}
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-40 flex w-[316px] max-w-[85vw] flex-col border-r border-line bg-paper-side shadow-xl transition-transform duration-200",
+          "md:static md:z-auto md:max-w-none md:translate-x-0 md:shadow-none md:transition-[width]",
+          drawerOpen ? "translate-x-0" : "-translate-x-full",
+          rail ? "md:w-16" : "md:w-[280px]",
+        )}
+      >
+        {/* Brand */}
+        <div className={cn("flex items-center gap-2.5 px-4 py-4", rail && "md:justify-center md:px-0")}>
+          <Logo size={36} className={cn(rail && "md:hidden")} />
+          <div className={cn("min-w-0 flex-1", rail && "md:hidden")}>
+            <p className="font-serif text-[17px] font-semibold leading-tight">Luật Lao động</p>
+            <p className="truncate text-xs text-ink-3">Trả lời có trích Điều, Khoản</p>
+          </div>
+          <button
+            onClick={onToggle}
+            className="hidden md:inline-flex rounded-md p-1.5 text-ink-3 hover:bg-paper-muted hover:text-ink-2"
+            aria-label={open ? "Thu gọn thanh bên" : "Mở rộng thanh bên"}
+          >
+            {open ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+          </button>
+          <button
+            onClick={onCloseDrawer}
+            className="md:hidden inline-flex h-10 w-10 items-center justify-center rounded-[10px] text-ink-2 hover:bg-paper-muted"
+            aria-label="Đóng"
+          >
+            <X size={20} />
+          </button>
         </div>
-      )}
 
-      {/* Collapsed: chỉ icon từng phiên */}
-      {!open && sessions.length > 0 && (
-        <div className="flex-1 overflow-y-auto py-1 flex flex-col items-center gap-1 px-1">
+        {/* New session */}
+        <div className={cn("px-4 py-1", rail && "md:flex md:justify-center md:px-2")}>
+          <button
+            onClick={onNew}
+            className={cn(
+              "flex w-full items-center justify-center gap-2 rounded-[10px] bg-brand-600 px-3.5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-700",
+              rail && "md:h-10 md:w-10 md:p-0",
+            )}
+            aria-label="Cuộc hỏi đáp mới"
+          >
+            <Plus size={16} className="shrink-0" />
+            <span className={cn(rail && "md:hidden")}>Cuộc hỏi đáp mới</span>
+          </button>
+        </div>
+
+        {/* Session list */}
+        <nav className={cn("flex-1 overflow-y-auto px-4 py-4", rail && "md:hidden")}>
+          <p className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">
+            Gần đây
+          </p>
+          {sessions.length === 0 && (
+            <p className="px-1 pt-4 text-xs text-ink-3">Chưa có phiên nào</p>
+          )}
+          <ul className="space-y-0.5">
+            {sessions.map((s) => {
+              const isActive = s.id === activeId;
+              return (
+                <li key={s.id}>
+                  <div
+                    className={cn(
+                      "group flex cursor-pointer items-center gap-2.5 rounded-[10px] border px-2.5 py-2 transition-colors",
+                      isActive
+                        ? "border-line bg-white shadow-sm"
+                        : "border-transparent hover:bg-paper-muted",
+                    )}
+                    onClick={() => onSelect(s.id)}
+                  >
+                    <MessageSquare
+                      size={15}
+                      className={cn("shrink-0", isActive ? "text-brand-600" : "text-ink-3")}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={cn(
+                          "truncate text-[13px] leading-snug",
+                          isActive ? "font-semibold text-ink" : "text-ink-2",
+                        )}
+                      >
+                        {s.title || "Cuộc hỏi đáp mới"}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-ink-3">{formatDate(s.createdAt)}</p>
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDelete(s.id);
+                      }}
+                      className="shrink-0 rounded p-1 text-ink-3 transition-colors hover:text-red-600 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
+                      aria-label="Xóa phiên"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        {/* Rail: icon per session */}
+        <div className={cn("hidden flex-1 flex-col items-center gap-1 overflow-y-auto px-2 py-3", rail && "md:flex")}>
           {sessions.slice(0, 20).map((s) => (
             <button
               key={s.id}
               onClick={() => onSelect(s.id)}
               className={cn(
-                "p-1.5 rounded-md transition-colors",
+                "rounded-md p-2 transition-colors",
                 s.id === activeId
-                  ? "bg-brand-100 text-brand-700"
-                  : "text-slate-400 hover:bg-slate-100 hover:text-slate-700",
+                  ? "bg-white text-brand-600 shadow-sm"
+                  : "text-ink-3 hover:bg-paper-muted hover:text-ink-2",
               )}
-              title={s.title || "Phiên mới"}
-              aria-label={s.title || "Phiên mới"}
+              title={s.title || "Cuộc hỏi đáp mới"}
+              aria-label={s.title || "Cuộc hỏi đáp mới"}
             >
-              <MessageSquare size={14} />
+              <MessageSquare size={15} />
             </button>
           ))}
         </div>
-      )}
-    </aside>
+
+        {/* Corpus */}
+        <div className={cn("p-4", rail && "md:hidden")}>
+          <div className="space-y-2 rounded-xl border border-line bg-white p-3.5">
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              <BookOpen size={15} className="text-brand-600" />
+              Nguồn dữ liệu
+            </div>
+            <p className="text-xs leading-relaxed text-ink-2">
+              Bộ luật Lao động 2019 — VBHN 18/VBHN-VPQH, hợp nhất ngày 12/02/2026
+            </p>
+            <ServerStatus health={health} failed={healthFailed} />
+          </div>
+        </div>
+      </aside>
+    </>
+  );
+}
+
+function ServerStatus({ health, failed }: { health: HealthResponse | null; failed: boolean }) {
+  const [dot, text] = health
+    ? ["bg-green-600", `${health.total_chunks} đoạn · sẵn sàng`]
+    : failed
+      ? ["bg-amber-500", "Máy chủ chưa phản hồi"]
+      : ["bg-ink-3 animate-pulse", "Đang kết nối máy chủ…"];
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs font-medium text-ink-2">
+      <span className={cn("h-[7px] w-[7px] rounded-full", dot)} />
+      {text}
+    </span>
   );
 }

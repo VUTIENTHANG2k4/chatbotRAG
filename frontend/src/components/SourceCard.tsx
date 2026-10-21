@@ -1,50 +1,48 @@
 "use client";
 
-import { BookOpen } from "lucide-react";
 import type { Source } from "@/lib/types";
 
+// Chunks start with their article heading, e.g. "Điều 25. Thời gian thử việc 1. ...".
+// The title ends at the first numbered khoản, newline, or sentence.
+const ARTICLE = /^\s*Điều\s+(\d+[a-zđ]?)\s*[.:]\s*(.+?)(?=\s+\d+\.\s|\n|\.\s|$)/i;
+
+function splitArticle(snippet: string): { article?: string; title?: string; body: string } {
+  const m = snippet.match(ARTICLE);
+  if (!m) return { body: snippet };
+  const title = m[2].trim().slice(0, 80);
+  return { article: `Điều ${m[1]}`, title, body: snippet.slice(m[0].length).trim() || snippet };
+}
+
 export default function SourceCard({
+  id,
   index,
   source,
 }: {
+  id: string;
   index: number;
   source: Source;
 }) {
+  const { article, title, body } = splitArticle(source.snippet);
+  const meta = [source.title || source.label, source.page != null ? `Trang ${source.page}` : null]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
-    <div className="bg-brand-50/60 border border-brand-100 rounded-lg px-3 py-2 text-xs">
-      <div className="flex items-start gap-2">
-        <span className="shrink-0 inline-flex items-center justify-center w-5 h-5 rounded bg-brand-600 text-white text-[10px] font-bold">
+    <div
+      id={id}
+      className="flex w-[244px] shrink-0 snap-start flex-col gap-2 rounded-xl border border-line bg-white p-3.5 md:w-auto"
+    >
+      <div className="flex items-center gap-2">
+        <span className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-md border border-cite-line bg-cite-soft text-[11px] font-bold text-cite">
           {index}
         </span>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-1.5 font-semibold text-brand-900">
-            <BookOpen size={11} />
-            <span className="truncate">{source.label}</span>
-          </div>
-
-          <div className="flex flex-wrap gap-1 mt-1 text-[10px]">
-            {source.doc_type && (
-              <span className="px-1.5 py-0.5 bg-white text-brand-700 rounded border border-brand-200">
-                {source.doc_type}
-              </span>
-            )}
-            {source.year && (
-              <span className="px-1.5 py-0.5 bg-white text-slate-700 rounded border border-slate-200">
-                {source.year}
-              </span>
-            )}
-            {source.page != null && (
-              <span className="px-1.5 py-0.5 bg-white text-slate-700 rounded border border-slate-200">
-                Trang {source.page}
-              </span>
-            )}
-          </div>
-
-          <p className="mt-2 text-slate-700 leading-relaxed">
-            {source.snippet}
-          </p>
-        </div>
+        <span className="truncate text-[13px] font-semibold">{article ?? source.label}</span>
       </div>
+      {title && <p className="text-[13px] font-medium leading-[18px]">{title}</p>}
+      <p className="line-clamp-3 text-xs leading-[18px] text-ink-2">{body}</p>
+      <p className="mt-auto truncate text-[11px] text-ink-3" title={meta}>
+        {meta}
+      </p>
     </div>
   );
 }

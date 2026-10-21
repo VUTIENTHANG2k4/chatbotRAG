@@ -1,25 +1,36 @@
 "use client";
 
-import { Scale } from "lucide-react";
+import { Menu, Plus } from "lucide-react";
+import Logo from "./Logo";
 
-export default function Header() {
+/** Mobile-only top bar. On desktop the brand lives in the sidebar. */
+export default function Header({
+  onMenu,
+  onNew,
+}: {
+  onMenu: () => void;
+  onNew: () => void;
+}) {
   return (
-    <header className="border-b border-slate-200 bg-white/80 backdrop-blur-sm sticky top-0 z-10">
-      <div className="px-6 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-brand-600 text-white">
-            <Scale size={20} />
-          </div>
-          <div>
-            <h1 className="font-semibold text-slate-900">
-              Chatbot Pháp luật Lao động VN
-            </h1>
-            <p className="text-xs text-slate-500">
-              Hợp đồng lao động · RAG Hybrid Search · Local LLM
-            </p>
-          </div>
-        </div>
+    <header className="md:hidden sticky top-0 z-20 flex items-center gap-2 border-b border-line bg-paper px-3 py-2">
+      <button
+        onClick={onMenu}
+        className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] text-ink-2 hover:bg-paper-muted"
+        aria-label="Mở danh sách phiên"
+      >
+        <Menu size={20} />
+      </button>
+      <div className="flex flex-1 items-center justify-center gap-2">
+        <Logo size={24} />
+        <span className="font-serif text-[15px] font-semibold">Luật Lao động</span>
       </div>
+      <button
+        onClick={onNew}
+        className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] text-brand-600 hover:bg-paper-muted"
+        aria-label="Cuộc hỏi đáp mới"
+      >
+        <Plus size={20} />
+      </button>
     </header>
   );
 }

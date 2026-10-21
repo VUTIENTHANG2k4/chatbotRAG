@@ -1,102 +1,199 @@
 "use client";
 
-import { Bot, User, AlertTriangle, ChevronDown } from "lucide-react";
+import { AlertTriangle, BookOpen, Check, Copy, RefreshCw } from "lucide-react";
 import { useState } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import Logo from "./Logo";
 import SourceCard from "./SourceCard";
 
-export default function MessageBubble({ msg }: { msg: ChatMessage }) {
+// The prompt asks for these three bold titles; render them as section labels.
+const SECTION_TITLE = /\*\*\s*(Quy định áp dụng|Căn cứ pháp lý|Lưu ý thực tiễn)\s*:?\s*\*\*\s*:?/g;
+// [n] citations that are not already markdown links.
+const CITATION = /\[(\d{1,2})\](?!\()/g;
+const CITE_HREF = "#cite-";
+
+function prepare(content: string): string {
+  return content
+    .replace(SECTION_TITLE, "\n\n#### $1\n\n")
+    .replace(CITATION, `[$1](${CITE_HREF}$1)`);
+}
+
+interface Props {
+  id: string;
+  msg: ChatMessage;
+  /** Present on the last answer: re-ask its question. */
+  onRetry?: () => void;
+}
+
+export default function MessageBubble({ id, msg, onRetry }: Props) {
   const [showSources, setShowSources] = useState(true);
-  const isUser = msg.role === "user";
+  const [copied, setCopied] = useState(false);
+
+  if (msg.role === "user") {
+    return (
+      <div className="flex justify-end animate-fade-in">
+        <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-[4px] bg-brand-600 px-4 py-3 text-[15px] leading-[22px] text-white md:max-w-[75%]">
+          {msg.content}
+        </p>
+      </div>
+    );
+  }
+
+  if (msg.error) {
+    return (
+      <div className="flex items-start gap-3 rounded-[14px] border border-red-200 bg-red-50 p-4 animate-fade-in">
+        <AlertTriangle size={18} className="mt-0.5 shrink-0 text-red-700" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-red-700">Chưa nhận được câu trả lời</p>
+          <p className="mt-1 text-[13px] leading-[19px] text-red-900/80">{msg.error}</p>
+        </div>
+        {onRetry && (
+          <button
+            onClick={onRetry}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-[10px] border border-red-200 bg-white px-2.5 py-1.5 text-[13px] font-medium text-red-700 hover:bg-red-100"
+          >
+            <RefreshCw size={14} />
+            Thử lại
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const sources = msg.sources ?? [];
+  const sourceId = (n: number) => `${id}-src-${n}`;
+
+  const jumpTo = (n: number) => {
+    setShowSources(true);
+    requestAnimationFrame(() => {
+      const el = document.getElementById(sourceId(n));
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      el.classList.remove("source-flash");
+      void el.offsetWidth;
+      el.classList.add("source-flash");
+    });
+  };
+
+  const components: Components = {
+    a: ({ href, children }) => {
+      if (href?.startsWith(CITE_HREF)) {
+        const n = Number(href.slice(CITE_HREF.length));
+        const known = n >= 1 && n <= sources.length;
+        return (
+          <button
+            type="button"
+            onClick={() => known && jumpTo(n)}
+            className={cn(
+              "mx-[1px] inline-flex min-w-[22px] items-center justify-center rounded-md border border-cite-line bg-cite-soft px-1 align-[1px] text-[12px] font-bold leading-[18px] text-cite",
+              known ? "hover:bg-cite-line" : "cursor-default opacity-60",
+            )}
+            aria-label={`Nguồn ${n}`}
+          >
+            {n}
+          </button>
+        );
+      }
+      return (
+        <a href={href} target="_blank" rel="noreferrer" className="text-brand-600 underline">
+          {children}
+        </a>
+      );
+    },
+  };
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(msg.content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {}
+  };
+
+  const done = !msg.isStreaming && Boolean(msg.content);
 
   return (
-    <div
-      className={cn(
-        "flex gap-3 animate-fade-in",
-        isUser ? "flex-row-reverse" : "flex-row",
-      )}
-    >
-      <div
-        className={cn(
-          "shrink-0 w-8 h-8 rounded-full flex items-center justify-center",
-          isUser ? "bg-slate-200 text-slate-700" : "bg-brand-600 text-white",
+    <div className="space-y-3.5 animate-fade-in">
+      <div className="flex items-center gap-2.5">
+        <Logo size={28} />
+        <span className="text-[13px] font-semibold">Trợ lý pháp luật</span>
+        {sources.length > 0 && (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-cite-line bg-cite-soft px-2.5 py-0.5 text-xs font-medium text-cite">
+            <BookOpen size={12} />
+            {sources.length} nguồn trích dẫn
+          </span>
         )}
-      >
-        {isUser ? <User size={16} /> : <Bot size={16} />}
       </div>
 
-      <div className={cn("flex-1 min-w-0 max-w-3xl", isUser && "flex flex-col items-end")}>
-        <div
-          className={cn(
-            "px-4 py-3 rounded-2xl",
-            isUser
-              ? "bg-brand-600 text-white rounded-tr-sm"
-              : msg.error
-                ? "bg-red-50 border border-red-200 text-red-900 rounded-tl-sm"
-                : "bg-white border border-slate-200 text-slate-800 rounded-tl-sm",
-          )}
-        >
-          {msg.error ? (
-            <div className="flex items-start gap-2">
-              <AlertTriangle size={16} className="mt-0.5 shrink-0" />
-              <div className="text-sm whitespace-pre-wrap">{msg.error}</div>
-            </div>
-          ) : isUser ? (
-            <p className="text-sm whitespace-pre-wrap leading-relaxed">
-              {msg.content}
-            </p>
-          ) : (
-            <div
-              className={cn(
-                "prose-answer text-sm",
-                msg.isStreaming && msg.content && "streaming-cursor",
-              )}
+      <div className="rounded-2xl border border-line bg-white p-4 shadow-card md:p-[22px]">
+        {msg.content ? (
+          <div className={cn("prose-answer", msg.isStreaming && "streaming-cursor")}>
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+              {prepare(msg.content)}
+            </ReactMarkdown>
+          </div>
+        ) : msg.isStreaming ? (
+          <div className="flex items-center gap-2 text-sm text-ink-3">
+            <span className="flex gap-1">
+              {[0, 1, 2].map((d) => (
+                <span
+                  key={d}
+                  className="h-1.5 w-1.5 animate-pulse rounded-full bg-ink-3"
+                  style={{ animationDelay: `${d * 0.2}s` }}
+                />
+              ))}
+            </span>
+            Đang tra cứu văn bản…
+          </div>
+        ) : (
+          <p className="text-sm text-ink-3">(Không có phản hồi)</p>
+        )}
+      </div>
+
+      {sources.length > 0 && (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[13px] font-semibold">Nguồn trích dẫn</span>
+            <button
+              onClick={() => setShowSources((v) => !v)}
+              className="text-xs font-medium text-ink-3 hover:text-ink-2"
             >
-              {msg.content ? (
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {msg.content}
-                </ReactMarkdown>
-              ) : msg.isStreaming ? (
-                <p className="text-slate-400 m-0">Đang trả lời…</p>
-              ) : (
-                <p className="m-0">(Không có phản hồi)</p>
-              )}
-              {msg.error && (
-                <p className="mt-2 text-red-700 whitespace-pre-wrap">{msg.error}</p>
-              )}
+              {showSources ? "Ẩn nguồn" : `Hiện ${sources.length} nguồn`}
+            </button>
+          </div>
+          {showSources && (
+            <div className="-mx-4 flex snap-x gap-2.5 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-3 md:gap-3.5 md:overflow-visible md:px-0">
+              {sources.map((src, i) => (
+                <SourceCard key={i} id={sourceId(i + 1)} index={i + 1} source={src} />
+              ))}
             </div>
           )}
         </div>
+      )}
 
-        {!isUser && msg.sources && msg.sources.length > 0 && (
-          <div className="mt-2 w-full">
+      {done && (
+        <div className="flex items-center gap-1">
+          <button
+            onClick={copy}
+            className="inline-flex items-center gap-1.5 rounded-[10px] px-1.5 py-1.5 text-[13px] font-medium text-ink-2 hover:bg-paper-muted"
+          >
+            {copied ? <Check size={14} /> : <Copy size={14} />}
+            {copied ? "Đã chép" : "Sao chép"}
+          </button>
+          {onRetry && (
             <button
-              onClick={() => setShowSources(!showSources)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-brand-700"
+              onClick={onRetry}
+              className="inline-flex items-center gap-1.5 rounded-[10px] px-1.5 py-1.5 text-[13px] font-medium text-ink-2 hover:bg-paper-muted"
             >
-              <ChevronDown
-                size={14}
-                className={cn(
-                  "transition-transform",
-                  showSources ? "rotate-0" : "-rotate-90",
-                )}
-              />
-              Nguồn trích dẫn ({msg.sources.length})
+              <RefreshCw size={14} />
+              Hỏi lại
             </button>
-
-            {showSources && (
-              <div className="mt-2 grid gap-1.5">
-                {msg.sources.map((src, i) => (
-                  <SourceCard key={i} index={i + 1} source={src} />
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

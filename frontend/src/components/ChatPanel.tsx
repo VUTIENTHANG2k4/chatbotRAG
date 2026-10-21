@@ -1,50 +1,65 @@
 "use client";
 
-import { Send, Trash2, Scale, Sparkles, StopCircle } from "lucide-react";
+import { ArrowUp, ArrowUpRight, ShieldCheck, Square, Trash2 } from "lucide-react";
 import {
   KeyboardEvent,
+  RefObject,
   useCallback,
   useEffect,
   useRef,
   useState,
 } from "react";
-import { _historyToApi, askChat, health, streamChat } from "@/lib/api";
-import type { ChatMessage, Session } from "@/lib/types";
+import { _historyToApi, askChat, friendlyError, streamChat } from "@/lib/api";
+import type { ChatMessage, HealthResponse, Session } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import MessageBubble from "./MessageBubble";
 
 const SUGGESTED_QUESTIONS = [
-  "Tôi ký hợp đồng xác định thời hạn 24 tháng, khi hết hạn có được ký tiếp không?",
-  "Người lao động đơn phương nghỉ việc thì phải báo trước bao nhiêu ngày?",
-  "Thời gian thử việc tối đa cho vị trí chuyên viên nhân sự là bao lâu?",
-  "Doanh nghiệp chậm trả lương 10 ngày có vi phạm không và bị xử lý thế nào?",
+  {
+    category: "Hợp đồng",
+    question: "Tôi ký hợp đồng xác định thời hạn 24 tháng, khi hết hạn có được ký tiếp không?",
+  },
+  {
+    category: "Nghỉ việc",
+    question: "Người lao động đơn phương nghỉ việc thì phải báo trước bao nhiêu ngày?",
+  },
+  {
+    category: "Thử việc",
+    question: "Thời gian thử việc tối đa cho vị trí chuyên viên nhân sự là bao lâu?",
+  },
+  {
+    category: "Tiền lương",
+    question: "Doanh nghiệp chậm trả lương 10 ngày có vi phạm không và bị xử lý thế nào?",
+  },
 ];
+
+const PROVIDER_NAMES: Record<string, string> = {
+  gemini: "Gemini",
+  ollama: "Ollama (cục bộ)",
+  openai: "OpenAI",
+};
 
 interface Props {
   session: Session;
   onUpdate: (session: Session) => void;
+  health: HealthResponse | null;
 }
 
-export default function ChatPanel({ session, onUpdate }: Props) {
+export default function ChatPanel({ session, onUpdate, health }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>(session.messages);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
-  const [llmProvider, setLlmProvider] = useState<string | null>(null);
-  const [embedProvider, setEmbedProvider] = useState<string | null>(null);
+  const isDesktop = useIsDesktop();
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   // Theo dõi session id để reset khi chuyển phiên
   const sessionIdRef = useRef(session.id);
 
-  useEffect(() => {
-    health()
-      .then((h) => {
-        setLlmProvider(h.llm_provider);
-        setEmbedProvider(h.embed_provider);
-      })
-      .catch(() => setLlmProvider(null));
-  }, []);
+  const external = Boolean(
+    process.env.NEXT_PUBLIC_BACKEND_ORIGIN ||
+      (health && (health.llm_provider !== "ollama" || health.embed_provider === "hf-inference")),
+  );
 
   // Khi chuyển sang phiên khác → load messages mới, dừng stream cũ
   useEffect(() => {
@@ -99,8 +114,17 @@ export default function ChatPanel({ session, onUpdate }: Props) {
     );
   };
 
+  const patchLast = (patch: (last: ChatMessage) => ChatMessage) =>
+    setMessages((prev) => {
+      const copy = [...prev];
+      const last = copy[copy.length - 1];
+      if (last?.role === "assistant") copy[copy.length - 1] = patch(last);
+      return copy;
+    });
+
+  /** Ask `text` after `base`, the thread the question is appended to. */
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, base: ChatMessage[] = messages) => {
       const question = text.trim();
       if (!question || streaming) return;
 
@@ -112,14 +136,14 @@ export default function ChatPanel({ session, onUpdate }: Props) {
         sources: [],
       };
 
-      setMessages((prev) => [...prev, userMsg, assistantMsg]);
+      setMessages([...base, userMsg, assistantMsg]);
       setInput("");
       setStreaming(true);
 
       const ctrl = new AbortController();
       abortRef.current = ctrl;
 
-      const history = _historyToApi(messages);
+      const history = _historyToApi(base.filter((m) => !m.error));
       // Public site calls Render directly. Streaming tokens are buffered there,
       // so the bubble stays empty. Ask for the full answer instead.
       const directApi = Boolean(process.env.NEXT_PUBLIC_BACKEND_ORIGIN);
@@ -132,97 +156,56 @@ export default function ChatPanel({ session, onUpdate }: Props) {
             topK: 5,
             signal: ctrl.signal,
           });
-          setMessages((prev) => {
-            const copy = [...prev];
-            const last = copy[copy.length - 1];
-            if (last?.role === "assistant") {
-              copy[copy.length - 1] = {
-                ...last,
-                content: result.answer,
-                sources: result.sources,
-                isStreaming: false,
-              };
-            }
-            return copy;
-          });
+          patchLast((last) => ({
+            ...last,
+            content: result.answer,
+            sources: result.sources,
+            isStreaming: false,
+          }));
         } catch (e) {
           if ((e as Error).name === "AbortError") return;
-          const err = (e as Error).message || "Không nhận được câu trả lời";
-          setMessages((prev) => {
-            const copy = [...prev];
-            const last = copy[copy.length - 1];
-            if (last?.role === "assistant") {
-              copy[copy.length - 1] = { ...last, isStreaming: false, error: err };
-            }
-            return copy;
-          });
+          patchLast((last) => ({ ...last, isStreaming: false, error: friendlyError(e) }));
         } finally {
           setStreaming(false);
         }
         return;
       }
 
-      await streamChat({
-        question,
-        chatHistory: history,
-        topK: 5,
-        signal: ctrl.signal,
-        onSources: (sources) => {
-          setMessages((prev) => {
-            const copy = [...prev];
-            const last = copy[copy.length - 1];
-            if (last?.role === "assistant") {
-              copy[copy.length - 1] = { ...last, sources };
-            }
-            return copy;
-          });
-        },
-        onToken: (token) => {
-          setMessages((prev) => {
-            const copy = [...prev];
-            const last = copy[copy.length - 1];
-            if (last?.role === "assistant") {
-              copy[copy.length - 1] = {
-                ...last,
-                content: last.content + token,
-              };
-            }
-            return copy;
-          });
-        },
-        onDone: () => {
-          setMessages((prev) => {
-            const copy = [...prev];
-            const last = copy[copy.length - 1];
-            if (last?.role === "assistant") {
-              copy[copy.length - 1] = { ...last, isStreaming: false };
-            }
-            return copy;
-          });
-          setStreaming(false);
-        },
-        onError: (err) => {
-          setMessages((prev) => {
-            const copy = [...prev];
-            const last = copy[copy.length - 1];
-            if (last?.role === "assistant") {
-              copy[copy.length - 1] = {
-                ...last,
-                isStreaming: false,
-                error: err,
-              };
-            }
-            return copy;
-          });
-          setStreaming(false);
-        },
-      });
+      try {
+        await streamChat({
+          question,
+          chatHistory: history,
+          topK: 5,
+          signal: ctrl.signal,
+          onSources: (sources) => patchLast((last) => ({ ...last, sources })),
+          onToken: (token) => patchLast((last) => ({ ...last, content: last.content + token })),
+          onDone: () => {
+            patchLast((last) => ({ ...last, isStreaming: false }));
+            setStreaming(false);
+          },
+          onError: (err) => {
+            patchLast((last) => ({ ...last, isStreaming: false, error: err }));
+            setStreaming(false);
+          },
+        });
+      } catch (e) {
+        if ((e as Error).name === "AbortError") return;
+        patchLast((last) => ({ ...last, isStreaming: false, error: friendlyError(e) }));
+        setStreaming(false);
+      }
     },
     [messages, streaming],
   );
 
+  /** Re-ask the last question, replacing its answer (or error). */
+  const retryLast = useCallback(() => {
+    const lastUser = messages.length - 2;
+    if (lastUser < 0 || messages[lastUser].role !== "user") return;
+    send(messages[lastUser].content, messages.slice(0, lastUser));
+  }, [messages, send]);
+
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       send(input);
     }
@@ -234,132 +217,239 @@ export default function ChatPanel({ session, onUpdate }: Props) {
     setMessages([]);
   };
 
+  // Desktop empty state shows the composer under the hero; mobile keeps it docked.
+  const inlineComposer = messages.length === 0 && isDesktop;
+  const questionCount = messages.filter((m) => m.role === "user").length;
+  const providerName = health
+    ? (PROVIDER_NAMES[health.llm_provider] ?? health.llm_provider)
+    : null;
+
+  const composer = (
+    <Composer
+      taRef={taRef}
+      value={input}
+      onChange={setInput}
+      onKey={onKey}
+      onSend={() => send(input)}
+      onStop={stopStreaming}
+      streaming={streaming}
+      external={external}
+      compact={!isDesktop}
+    />
+  );
+
   return (
-    <main className="flex-1 flex flex-col bg-slate-50 min-w-0">
-      {/* Toolbar */}
-      <div className="border-b border-slate-200 bg-white px-6 py-2.5 flex items-center justify-between">
-        <p className="text-sm text-slate-600">
-          {messages.length === 0
-            ? "Đặt câu hỏi pháp luật để bắt đầu"
-            : `${messages.filter((m) => m.role === "user").length} câu hỏi trong phiên này`}
-        </p>
-        <div className="flex items-center">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
+      {/* Top bar (desktop) */}
+      <div className="hidden items-center justify-between gap-4 border-b border-line px-7 py-3.5 md:flex">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold">
+            {session.title || "Cuộc hỏi đáp mới"}
+          </p>
+          <p className="text-xs text-ink-3">
+            {questionCount === 0
+              ? "Chưa có câu hỏi"
+              : `${questionCount} câu hỏi · lưu trên trình duyệt này`}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {providerName && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 text-xs font-medium text-ink-2">
+              <span className="h-[7px] w-[7px] rounded-full bg-green-600" />
+              {providerName} · Hybrid search
+            </span>
+          )}
           <button
             onClick={clearChat}
             disabled={!messages.length || streaming}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-red-600 disabled:opacity-40 disabled:hover:text-slate-600"
+            className="inline-flex items-center gap-1.5 rounded-[10px] border border-line bg-white px-2.5 py-1.5 text-[13px] font-medium text-ink-2 transition-colors hover:text-red-600 disabled:opacity-40 disabled:hover:text-ink-2"
           >
-            <Trash2 size={13} />
-            Xóa hội thoại
+            <Trash2 size={15} />
+            Xóa
           </button>
         </div>
       </div>
 
-      {/* Messages */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-6">
-        {messages.length === 0 ? (
-          <EmptyState onPick={send} cloud={Boolean(process.env.NEXT_PUBLIC_BACKEND_ORIGIN)} />
-        ) : (
-          <div className="max-w-4xl mx-auto space-y-6">
+      {messages.length === 0 ? (
+        <div className="flex-1 overflow-y-auto px-4 py-6 md:px-10 md:py-10">
+          <EmptyState onPick={(q) => send(q)} composer={inlineComposer ? composer : null} />
+        </div>
+      ) : (
+        <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-5 md:px-10 md:py-7">
+          <div className="mx-auto max-w-[760px] space-y-7">
             {messages.map((m, i) => (
-              <MessageBubble key={i} msg={m} />
+              <MessageBubble
+                key={i}
+                id={`${session.id}-${i}`}
+                msg={m}
+                onRetry={
+                  i === messages.length - 1 && m.role === "assistant" && !streaming
+                    ? retryLast
+                    : undefined
+                }
+              />
             ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
+      {!inlineComposer && (
+        <div className="px-3 pb-3 pt-2 md:px-10 md:pb-5">
+          <div className="mx-auto max-w-[760px]">{composer}</div>
+        </div>
+      )}
+    </main>
+  );
+}
 
-      {/* Input */}
-      <div className="border-t border-slate-200 bg-white px-6 py-4">
-        <div className="max-w-4xl mx-auto">
-          <div className="relative flex items-end gap-2 rounded-xl border border-slate-300 bg-white focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-100 transition px-3 py-2">
-            <textarea
-              ref={taRef}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={onKey}
-              placeholder="Nhập câu hỏi pháp luật của bạn… (Enter để gửi, Shift+Enter để xuống dòng)"
-              rows={1}
-              disabled={streaming}
-              className="flex-1 resize-none bg-transparent outline-none text-sm py-1.5 max-h-[200px] disabled:opacity-50"
-            />
+/** Matches Tailwind's `md` breakpoint. */
+function useIsDesktop(): boolean {
+  const [desktop, setDesktop] = useState(true);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 768px)");
+    const update = () => setDesktop(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  return desktop;
+}
+
+function Composer({
+  taRef,
+  value,
+  onChange,
+  onKey,
+  onSend,
+  onStop,
+  streaming,
+  external,
+  compact,
+}: {
+  compact: boolean;
+  taRef: RefObject<HTMLTextAreaElement>;
+  value: string;
+  onChange: (v: string) => void;
+  onKey: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
+  onSend: () => void;
+  onStop: () => void;
+  streaming: boolean;
+  external: boolean;
+}) {
+  const canSend = Boolean(value.trim());
+  return (
+    <div className="space-y-2">
+      <div className="rounded-2xl border border-line bg-white p-3 shadow-composer transition focus-within:border-brand-400 focus-within:ring-4 focus-within:ring-brand-100 md:p-3.5">
+        <div className="flex items-end gap-2.5 md:flex-col md:items-stretch">
+          <textarea
+            ref={taRef}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={onKey}
+            placeholder={
+              compact
+                ? "Mô tả tình huống của bạn…"
+                : "Mô tả tình huống của bạn, ví dụ: hợp đồng 12 tháng, công ty báo nghỉ trước 10 ngày…"
+            }
+            rows={1}
+            maxLength={2000}
+            disabled={streaming}
+            aria-label="Câu hỏi"
+            className="max-h-[200px] flex-1 resize-none bg-transparent px-1 py-1.5 text-base leading-[22px] outline-none placeholder:text-ink-3 disabled:opacity-50 md:text-[15px]"
+          />
+          <div className="flex items-center justify-between gap-3">
+            <span className="hidden text-xs text-ink-3 md:inline">
+              Enter để gửi · Shift + Enter xuống dòng
+            </span>
             {streaming ? (
               <button
-                onClick={stopStreaming}
-                className="shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-lg bg-red-600 hover:bg-red-700 text-white"
-                aria-label="Stop"
+                onClick={onStop}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-ink text-white hover:bg-ink-2"
+                aria-label="Dừng"
               >
-                <StopCircle size={16} />
+                <Square size={14} fill="currentColor" />
               </button>
             ) : (
               <button
-                onClick={() => send(input)}
-                disabled={!input.trim()}
+                onClick={onSend}
+                disabled={!canSend}
                 className={cn(
-                  "shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-lg transition-colors",
-                  input.trim()
-                    ? "bg-brand-600 hover:bg-brand-700 text-white"
-                    : "bg-slate-200 text-slate-400 cursor-not-allowed",
+                  "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] transition-colors",
+                  canSend
+                    ? "bg-brand-600 text-white hover:bg-brand-700"
+                    : "cursor-not-allowed bg-paper-muted text-ink-3",
                 )}
-                aria-label="Send"
+                aria-label="Gửi"
               >
-                <Send size={16} />
+                <ArrowUp size={18} />
               </button>
             )}
           </div>
-          <p className="text-[11px] text-slate-400 mt-2 text-center">
-            Hệ thống chỉ trả lời dựa trên các tài liệu đã được nạp. Câu trả lời
-            không thay thế tư vấn pháp lý chuyên nghiệp.
-            {((llmProvider && llmProvider !== "ollama") ||
-              embedProvider === "hf-inference") && (
-              <>
-                {" "}
-                Câu hỏi được xử lý qua dịch vụ AI bên ngoài, không nhập thông
-                tin cá nhân nhạy cảm.
-              </>
-            )}
-          </p>
         </div>
       </div>
-    </main>
+      <p className="px-2 text-center text-[11px] leading-4 text-ink-3 md:text-[11.5px]">
+        {compact ? (
+          <>
+            Không thay thế tư vấn pháp lý
+            {external && " · Xử lý qua AI bên ngoài, đừng nhập thông tin nhạy cảm"}
+          </>
+        ) : (
+          <>
+            Chỉ trả lời dựa trên văn bản đã nạp, không thay thế tư vấn pháp lý.
+            {external &&
+              " Câu hỏi được xử lý qua dịch vụ AI bên ngoài — đừng nhập thông tin cá nhân nhạy cảm."}
+          </>
+        )}
+      </p>
+    </div>
   );
 }
 
 function EmptyState({
   onPick,
-  cloud,
+  composer,
 }: {
   onPick: (q: string) => void;
-  cloud: boolean;
+  composer: React.ReactNode;
 }) {
   return (
-    <div className="max-w-2xl mx-auto text-center pt-12">
-      <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-brand-100 text-brand-600 mb-4">
-        <Scale size={32} />
+    <div className="mx-auto flex min-h-full max-w-[760px] flex-col justify-center gap-6 md:gap-7">
+      <div className="flex flex-col gap-3 md:items-center md:gap-3.5 md:text-center">
+        <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-brand-200 bg-brand-100 px-2.5 py-1 text-xs font-medium text-brand-600">
+          <ShieldCheck size={13} />
+          Bộ luật Lao động 2019 · VBHN 12/02/2026
+        </span>
+        <h1 className="font-serif text-[26px] font-semibold leading-[33px] md:text-[34px] md:leading-[42px]">
+          Hỏi về hợp đồng lao động,
+          <br className="hidden md:block" /> nhận câu trả lời có căn cứ.
+        </h1>
+        <p className="text-sm leading-[21px] text-ink-2 md:max-w-[620px] md:text-[15px] md:leading-[23px]">
+          Mô tả tình huống của người lao động hoặc doanh nghiệp. Trợ lý trả lời
+          theo ba phần — quy định áp dụng, căn cứ pháp lý, lưu ý thực tiễn — và
+          dẫn đúng Điều, Khoản trong văn bản.
+        </p>
       </div>
-      <h2 className="text-2xl font-bold text-slate-900 mb-2">
-        Trợ lý Hợp đồng Lao động
-      </h2>
-      <p className="text-slate-600 mb-8">
-        Hỏi đáp quyền và nghĩa vụ NLĐ/NSDLĐ dựa trên tài liệu đã nạp.
-        {cloud
-          ? " Câu hỏi được xử lý qua dịch vụ AI bên ngoài, không nhập thông tin cá nhân nhạy cảm."
-          : " Xử lý cục bộ, không gửi dữ liệu ra ngoài."}
-      </p>
 
-      <div className="flex items-center justify-center gap-1.5 mb-3 text-xs font-medium text-slate-500">
-        <Sparkles size={13} />
-        Câu hỏi gợi ý
-      </div>
-      <div className="grid sm:grid-cols-2 gap-2">
-        {SUGGESTED_QUESTIONS.map((q) => (
-          <button
-            key={q}
-            onClick={() => onPick(q)}
-            className="text-left text-sm bg-white border border-slate-200 hover:border-brand-300 hover:bg-brand-50 px-4 py-3 rounded-lg transition-colors"
-          >
-            {q}
-          </button>
-        ))}
+      {composer}
+
+      <div className="space-y-3">
+        <p className="text-xs font-semibold text-ink-3">Thử một câu hỏi</p>
+        <div className="grid gap-2.5 sm:grid-cols-2 md:gap-3">
+          {SUGGESTED_QUESTIONS.map(({ category, question }) => (
+            <button
+              key={question}
+              onClick={() => onPick(question)}
+              className="group flex flex-col gap-2.5 rounded-[14px] border border-line bg-white px-[18px] py-4 text-left shadow-sm transition-colors hover:border-brand-200 hover:bg-brand-50"
+            >
+              <span className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-cite">
+                  {category}
+                </span>
+                <ArrowUpRight size={16} className="text-ink-3 transition-colors group-hover:text-brand-600" />
+              </span>
+              <span className="text-sm font-medium leading-[21px]">{question}</span>
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );

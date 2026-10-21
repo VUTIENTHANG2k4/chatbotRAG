@@ -11,6 +11,25 @@ import type {
 const _publicOrigin = process.env.NEXT_PUBLIC_BACKEND_ORIGIN?.replace(/\/$/, "");
 const API_BASE = _publicOrigin ? `${_publicOrigin}/api/v1` : "/api/backend";
 
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function readDetail(res: Response): Promise<string> {
+  const text = await res.text().catch(() => "");
+  try {
+    const parsed = JSON.parse(text);
+    if (typeof parsed?.detail === "string") return parsed.detail;
+  } catch {}
+  return text || res.statusText;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -20,12 +39,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
 
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`API ${res.status}: ${text || res.statusText}`);
-  }
+  if (!res.ok) throw new ApiError(res.status, await readDetail(res));
 
   return res.json();
+}
+
+/** Message shown in the chat when a request fails. Never the raw body. */
+export function friendlyError(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.status === 429)
+      return "Bạn đã gửi quá nhiều câu hỏi trong thời gian ngắn. Đợi khoảng một phút rồi thử lại.";
+    if (e.status === 503 || e.status === 502 || e.status === 504)
+      return "Dịch vụ AI đang quá tải hoặc tạm ngừng. Câu hỏi của bạn vẫn được giữ lại, hãy thử lại sau vài giây.";
+    if (e.status === 422 || e.status === 400)
+      return e.message || "Câu hỏi không hợp lệ. Hãy viết ngắn gọn hơn rồi gửi lại.";
+    return "Máy chủ gặp lỗi khi xử lý câu hỏi. Hãy thử lại.";
+  }
+  if (e instanceof TypeError)
+    return "Không kết nối được máy chủ. Máy chủ miễn phí có thể đang khởi động (khoảng 30–60 giây), hãy thử lại.";
+  return (e as Error)?.message || "Không nhận được câu trả lời.";
 }
 
 // ── Health ────────────────────────────────────────────────────────────
@@ -59,8 +91,7 @@ export async function askChat(opts: {
   try {
     return await run();
   } catch (e) {
-    const message = (e as Error).message ?? "";
-    if (!/503|UNAVAILABLE|high demand/i.test(message)) throw e;
+    if (!(e instanceof ApiError && e.status === 503)) throw e;
     await new Promise((r) => setTimeout(r, 1500));
     return await run();
   }
@@ -101,8 +132,7 @@ export async function streamChat(opts: StreamChatOptions): Promise<void> {
   });
 
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    opts.onError(`HTTP ${res.status}: ${text || res.statusText}`);
+    opts.onError(friendlyError(new ApiError(res.status, await readDetail(res))));
     return;
   }
   if (!res.body) {
@@ -155,7 +185,7 @@ export async function streamChat(opts: StreamChatOptions): Promise<void> {
     opts.onDone();
   } catch (e) {
     if ((e as Error).name === "AbortError") return;
-    opts.onError((e as Error).message);
+    opts.onError(friendlyError(e));
   }
 }
 

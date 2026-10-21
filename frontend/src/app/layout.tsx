@@ -1,10 +1,29 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { Inter, Lora } from "next/font/google";
 import "./globals.css";
 
+const inter = Inter({
+  subsets: ["latin", "vietnamese"],
+  variable: "--font-inter",
+  display: "swap",
+});
+const lora = Lora({
+  subsets: ["latin", "vietnamese"],
+  weight: ["600"],
+  variable: "--font-lora",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "Trợ lý Pháp luật Việt Nam — RAG",
+  title: "Luật Lao động — Trợ lý tra cứu",
   description:
-    "Hệ thống hỏi đáp văn bản pháp luật Việt Nam dùng RAG + Hybrid Search (Qdrant + BM25) chạy LLM local.",
+    "Hỏi đáp Bộ luật Lao động Việt Nam (VBHN 18/VBHN-VPQH), trả lời có trích dẫn Điều, Khoản.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#F6F5F1",
 };
 
 export default function RootLayout({
@@ -13,8 +32,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="vi">
-      <body>{children}</body>
+    <html lang="vi" className={`${inter.variable} ${lora.variable}`}>
+      <body className="font-sans">{children}</body>
     </html>
   );
 }
