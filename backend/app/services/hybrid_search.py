@@ -7,6 +7,7 @@ from langchain_core.documents import Document
 from app.core.config import settings
 from app.services.bm25_store import search as bm25_search
 from app.services.embeddings import embed_query
+from app.services.reranker import rerank, reranker_enabled
 from app.services.vectorstore import similarity_search
 
 
@@ -44,19 +45,48 @@ def hybrid_search(
     gate relevance on its own: common words give every question some hits.
     """
     top_k = top_k or settings.top_k
+    use_rerank = reranker_enabled()
+    per_branch = max(top_k * 2, settings.rerank_candidates) if use_rerank else top_k * 2
 
     query_vec = embed_query(query)
     vector_hits = similarity_search(
         query_vec,
-        top_k=top_k * 2,
+        top_k=per_branch,
         filter_metadata=filter_metadata,
         score_threshold=settings.vector_min_score or None,
     )
     if not vector_hits:
         return []
-    bm25_hits = bm25_search(query, top_k=top_k * 2, filter_metadata=filter_metadata)
+    bm25_hits = bm25_search(query, top_k=per_branch, filter_metadata=filter_metadata)
 
     fused = reciprocal_rank_fusion(
         [[d for d, _ in vector_hits], [d for d, _ in bm25_hits]],
     )
-    return fused[:top_k]
+    if use_rerank:
+        candidates = [d for d, _ in fused[: settings.rerank_candidates]]
+        fused = rerank(query, candidates)
+    return _cap_per_article(fused, top_k, settings.max_chunks_per_article)
+
+
+def _cap_per_article(
+    ranked: List[Tuple[Document, float]], top_k: int, cap: int
+) -> List[Tuple[Document, float]]:
+    """Keep at most ``cap`` chunks of one Điều in the top-k (0 = no cap).
+
+    Long articles are split into several chunks that all match well; without a
+    cap they fill the top-k and push out other articles a question needs.
+    Chunks over the cap only return if there is room left at the end.
+    """
+    if cap <= 0:
+        return ranked[:top_k]
+    kept, spill, per_article = [], [], {}
+    for doc, score in ranked:
+        art = doc.metadata.get("dieu") or doc.page_content
+        if per_article.get(art, 0) < cap:
+            per_article[art] = per_article.get(art, 0) + 1
+            kept.append((doc, score))
+        else:
+            spill.append((doc, score))
+        if len(kept) == top_k:
+            break
+    return (kept + spill)[:top_k]

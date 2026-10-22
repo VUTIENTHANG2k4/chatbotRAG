@@ -84,6 +84,18 @@ def simple_tokenize(text: str) -> list[str]:
     return [t for t in text.split() if len(t) > 1]
 
 
+def bm25_tokenize(text: str, bigrams: bool = False) -> list[str]:
+    """Syllables, plus adjacent-syllable pairs when ``bigrams`` is set.
+
+    Vietnamese words are mostly two syllables ("lao động"), so pairs let BM25
+    match the word instead of each very common syllable on its own.
+    """
+    tokens = simple_tokenize(text)
+    if not bigrams:
+        return tokens
+    return tokens + [f"{a}_{b}" for a, b in zip(tokens, tokens[1:])]
+
+
 def truncate_text(text: str, max_chars: int = 300) -> str:
     if len(text) <= max_chars:
         return text

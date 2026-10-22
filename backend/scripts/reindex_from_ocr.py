@@ -23,6 +23,7 @@ from langchain_core.documents import Document  # noqa: E402
 
 from app.core.config import BASE_DIR  # noqa: E402
 from app.services.ingestion import chunk_documents, index_documents  # noqa: E402
+from app.utils.ocr_fix import fix_diacritics  # noqa: E402
 from app.utils.text import clean_text, extract_metadata_from_filename  # noqa: E402
 
 OCR_DIR = BASE_DIR / "storage" / "ocr"
@@ -36,7 +37,11 @@ PAGE_ORDER_FIXES: dict[str, list[tuple[int, int]]] = {
 }
 
 
-def load_pages(source: str) -> list[Document]:
+# Joins pages for fix_diacritics, which needs the whole document's word counts.
+_PAGE_BREAK = "\n\f\n"
+
+
+def load_pages(source: str, fix_ocr: bool = True) -> list[Document]:
     cache = OCR_DIR / f"{Path(source).stem}.pages.json"
     data = json.loads(cache.read_text(encoding="utf-8"))
     pages = {p["page"]: p["text"] for p in data["pages"]}
@@ -44,9 +49,14 @@ def load_pages(source: str) -> list[Document]:
     for a, b in PAGE_ORDER_FIXES.get(source, []):
         ia, ib = order.index(a), order.index(b)
         order[ia], order[ib] = order[ib], order[ia]
+    texts = [pages[page] for page in order]
+    if fix_ocr:
+        joined, changes = fix_diacritics(_PAGE_BREAK.join(texts))
+        texts = joined.split(_PAGE_BREAK)
+        print(f"OCR diacritics fixed: {len(changes)}")
     docs = []
-    for page in order:
-        text = clean_text(pages[page])
+    for page, raw in zip(order, texts):
+        text = clean_text(raw)
         if text.strip():
             docs.append(Document(page_content=text, metadata={"page": page}))
     return docs
@@ -73,9 +83,10 @@ def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--source", default="18-vbhn-vpqh.pdf")
     p.add_argument("--dry-run", action="store_true", help="Chỉ chunk và báo cáo, không ghi index")
+    p.add_argument("--no-fix-ocr", action="store_true", help="Giữ nguyên dấu như OCR")
     args = p.parse_args()
 
-    docs = load_pages(args.source)
+    docs = load_pages(args.source, fix_ocr=not args.no_fix_ocr)
     chunks = chunk_documents(docs, extract_metadata_from_filename(args.source))
     report(chunks)
     if args.dry_run:

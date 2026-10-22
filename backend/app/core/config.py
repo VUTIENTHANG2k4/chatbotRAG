@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     hf_embed_model: str = "keepitreal/vietnamese-sbert"
     hf_device: str = "cpu"
     hf_token: str = ""
+    # PhoBERT-based models (vietnamese-sbert) are trained on word-segmented text
+    # ("hợp_đồng lao_động"). Changing this needs a reindex: vectors must match.
+    embed_word_segment: bool = False
 
     # ── Storage paths ─────────────────────────────────────────────────────
     data_dir: Path = BASE_DIR / "data"
@@ -75,10 +78,22 @@ class Settings(BaseSettings):
     # ── Retrieval ─────────────────────────────────────────────────────────
     top_k: int = 5
     rrf_k: int = 60
+    # Max chunks of one Điều in the final top-k (0 = no cap). A cap of 1 found
+    # more articles but lost the chunk with the answer's number; see .env.example.
+    max_chunks_per_article: int = 0
+    # Add syllable bigrams to BM25 tokens. Local pickle needs a rebuild after change.
+    bm25_bigrams: bool = False
     # Cosine floor for the vector branch (0 = off). Golden set 2026-10-14:
     # in-scope top-1 >= 0.531, out-of-scope 0.296-0.625. No chunk above it
     # means the question is out of scope and is refused without calling the LLM.
     vector_min_score: float = 0.45
+
+    # ── Rerank ────────────────────────────────────────────────────────────
+    # none = RRF order. local = cross-encoder via sentence-transformers.
+    rerank_provider: str = "none"
+    rerank_model: str = "BAAI/bge-reranker-v2-m3"
+    # Fused candidates scored by the reranker; each branch fetches this many.
+    rerank_candidates: int = 30
 
     # ── Upload limits ─────────────────────────────────────────────────────
     max_upload_size_mb: int = 50

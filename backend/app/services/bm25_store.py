@@ -8,7 +8,7 @@ from langchain_core.documents import Document
 
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.utils.text import simple_tokenize
+from app.utils.text import bm25_tokenize
 
 logger = get_logger(__name__)
 
@@ -22,6 +22,10 @@ _lock = threading.Lock()
 # and are rebuilt from Qdrant payloads (see rebuild_from_vectorstore).
 _mem_corpus: List[Document] = []
 _mem_index: Any = None
+
+
+def _tokenize(text: str) -> List[str]:
+    return bm25_tokenize(text, bigrams=settings.bm25_bigrams)
 
 
 def _load_corpus() -> List[Document]:
@@ -58,7 +62,7 @@ def build_index(corpus: List[Document]) -> None:
     global _mem_corpus, _mem_index
     from rank_bm25 import BM25Okapi
 
-    index = BM25Okapi([simple_tokenize(doc.page_content) for doc in corpus]) if corpus else None
+    index = BM25Okapi([_tokenize(doc.page_content) for doc in corpus]) if corpus else None
 
     if settings.use_remote_qdrant:
         _mem_corpus = list(corpus)
@@ -123,7 +127,7 @@ def search(
     if index is None or not corpus:
         return []
 
-    tokens = simple_tokenize(query)
+    tokens = _tokenize(query)
     if not tokens:
         return []
 

@@ -107,12 +107,23 @@ def _get_openai_embeddings() -> Embeddings:
     return OpenAIEmbeddings(model="text-embedding-3-small", openai_api_key=api_key)
 
 
+def segment_words(text: str) -> str:
+    """Join Vietnamese compound words with "_" (pyvi), as PhoBERT expects."""
+    from pyvi import ViTokenizer
+
+    return ViTokenizer.tokenize(text)
+
+
+def _prepare(text: str) -> str:
+    return segment_words(text) if settings.embed_word_segment else text
+
+
 def embed_texts(texts: List[str], provider: str | None = None) -> List[List[float]]:
-    return get_embedding_model(provider).embed_documents(texts)
+    return get_embedding_model(provider).embed_documents([_prepare(t) for t in texts])
 
 
 def embed_query(query: str, provider: str | None = None) -> List[float]:
-    return get_embedding_model(provider).embed_query(query)
+    return get_embedding_model(provider).embed_query(_prepare(query))
 
 
 def get_embedding_dim(provider: str | None = None) -> int:
