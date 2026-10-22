@@ -82,7 +82,7 @@ export async function askChat(opts: {
   const body = JSON.stringify({
     question: opts.question,
     chat_history: opts.chatHistory,
-    top_k: opts.topK ?? 5,
+    ...(opts.topK ? { top_k: opts.topK } : {}),
     filter_doc_type: opts.filterDocType || null,
     filter_year: opts.filterYear || null,
   });
@@ -124,7 +124,7 @@ export async function streamChat(opts: StreamChatOptions): Promise<void> {
     body: JSON.stringify({
       question: opts.question,
       chat_history: opts.chatHistory,
-      top_k: opts.topK ?? 5,
+      ...(opts.topK ? { top_k: opts.topK } : {}),
       filter_doc_type: opts.filterDocType || null,
       filter_year: opts.filterYear || null,
     }),

@@ -24,7 +24,8 @@ class Source(BaseModel):
 class ChatRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=2000)
     chat_history: List[ChatMessage] = Field(default_factory=list, max_length=20)
-    top_k: int = Field(default=5, ge=1, le=20)
+    # None = server default (TOP_K), so retrieval depth is set in one place.
+    top_k: Optional[int] = Field(default=None, ge=1, le=20)
     filter_doc_type: Optional[str] = Field(
         default=None,
         max_length=100,

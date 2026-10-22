@@ -37,3 +37,6 @@ AGENTS.md
 docs/
 
 
+
+# Staged deploy folders (backend/scripts/stage_hf_space.py)
+build/

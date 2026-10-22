@@ -153,7 +153,6 @@ export default function ChatPanel({ session, onUpdate, health }: Props) {
           const result = await askChat({
             question,
             chatHistory: history,
-            topK: 5,
             signal: ctrl.signal,
           });
           patchLast((last) => ({
@@ -175,7 +174,6 @@ export default function ChatPanel({ session, onUpdate, health }: Props) {
         await streamChat({
           question,
           chatHistory: history,
-          topK: 5,
           signal: ctrl.signal,
           onSources: (sources) => patchLast((last) => ({ ...last, sources })),
           onToken: (token) => patchLast((last) => ({ ...last, content: last.content + token })),
