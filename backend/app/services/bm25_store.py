@@ -28,13 +28,27 @@ def _tokenize(text: str) -> List[str]:
     return bm25_tokenize(text, bigrams=settings.bm25_bigrams)
 
 
+# Local pickles, reloaded only when the file changes (mtime, size).
+_pickle_cache: Dict[str, Tuple[Any, Any]] = {}
+
+
+def _read_pickle(path, default):
+    if not path.exists():
+        return default
+    st = path.stat()
+    stamp = (st.st_mtime_ns, st.st_size)
+    cached = _pickle_cache.get(str(path))
+    if cached is None or cached[0] != stamp:
+        with open(path, "rb") as f:
+            cached = (stamp, pickle.load(f))
+        _pickle_cache[str(path)] = cached
+    return cached[1]
+
+
 def _load_corpus() -> List[Document]:
     if settings.use_remote_qdrant:
         return _mem_corpus
-    if _CORPUS_FILE.exists():
-        with open(_CORPUS_FILE, "rb") as f:
-            return pickle.load(f)
-    return []
+    return _read_pickle(_CORPUS_FILE, [])
 
 
 def _save_corpus(corpus: List[Document]) -> None:
@@ -46,10 +60,7 @@ def _save_corpus(corpus: List[Document]) -> None:
 def _load_index():
     if settings.use_remote_qdrant:
         return _mem_index
-    if _INDEX_FILE.exists():
-        with open(_INDEX_FILE, "rb") as f:
-            return pickle.load(f)
-    return None
+    return _read_pickle(_INDEX_FILE, None)
 
 
 def _save_index(index) -> None:
@@ -104,6 +115,11 @@ def remove_document_from_index(source: str) -> None:
 
 def get_corpus_size() -> int:
     return len(_load_corpus())
+
+
+def get_corpus() -> List[Document]:
+    """Every indexed chunk (local pickle or the in-memory copy of Qdrant)."""
+    return list(_load_corpus())
 
 
 def _matches_filter(doc: Document, filter_metadata: Optional[Dict[str, Any]]) -> bool:

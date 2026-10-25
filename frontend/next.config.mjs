@@ -3,6 +3,9 @@ const nextConfig = {
   reactStrictMode: true,
   // Docker uses the standalone server. Vercel builds its own Next output.
   output: process.env.VERCEL ? undefined : "standalone",
+  // The /api/backend rewrite proxies to FastAPI. Its default 30 s timeout cut
+  // the first answer while the backend was still loading the embedding model.
+  experimental: { proxyTimeout: 180_000 },
   async rewrites() {
     // BACKEND_URL is a server-only env var (no NEXT_PUBLIC_ prefix so it works
     // correctly at runtime in standalone mode).

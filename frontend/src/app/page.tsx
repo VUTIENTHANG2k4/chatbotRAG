@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import ArticleDrawer, { type ArticleView } from "@/components/ArticleDrawer";
 import ChatPanel from "@/components/ChatPanel";
 import Header from "@/components/Header";
 import SessionSidebar from "@/components/SessionSidebar";
@@ -23,6 +24,12 @@ export default function Home() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthFailed, setHealthFailed] = useState(false);
+  const [articleView, setArticleView] = useState<ArticleView>(null);
+  const openArticle = useCallback((n: number) => setArticleView({ kind: "article", number: n }), []);
+  const openToc = useCallback(() => {
+    setDrawerOpen(false);
+    setArticleView({ kind: "toc" });
+  }, []);
 
   // Render Free sleeps; the first health call also wakes it up.
   useEffect(() => {
@@ -116,11 +123,19 @@ export default function Home() {
         onSelect={handleSelect}
         onNew={handleNew}
         onDelete={handleDelete}
+        onOpenToc={openToc}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Header onMenu={() => setDrawerOpen(true)} onNew={handleNew} />
-        <ChatPanel session={activeSession} onUpdate={handleUpdate} health={health} />
+        <Header onMenu={() => setDrawerOpen(true)} onNew={handleNew} onOpenToc={openToc} />
+        <ChatPanel
+          session={activeSession}
+          onUpdate={handleUpdate}
+          health={health}
+          onOpenArticle={openArticle}
+          onOpenToc={openToc}
+        />
       </div>
+      <ArticleDrawer view={articleView} onNavigate={setArticleView} />
     </div>
   );
 }

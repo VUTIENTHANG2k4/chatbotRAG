@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowUpRight } from "lucide-react";
 import type { Source } from "@/lib/types";
 
 // Chunks start with their article heading, e.g. "Điều 25. Thời gian thử việc 1. ...".
@@ -17,12 +18,15 @@ export default function SourceCard({
   id,
   index,
   source,
+  onOpenArticle,
 }: {
   id: string;
   index: number;
   source: Source;
+  onOpenArticle: (n: number) => void;
 }) {
   const { article, title, body } = splitArticle(source.snippet);
+  const number = source.dieu ? Number(source.dieu) : article ? Number(article.replace(/\D/g, "")) : null;
   const meta = [source.title || source.label, source.page != null ? `Trang ${source.page}` : null]
     .filter(Boolean)
     .join(" · ");
@@ -43,6 +47,15 @@ export default function SourceCard({
       <p className="mt-auto truncate text-[11px] text-ink-3" title={meta}>
         {meta}
       </p>
+      {number !== null && (
+        <button
+          onClick={() => onOpenArticle(number)}
+          className="inline-flex w-fit items-center gap-1 text-xs font-medium text-brand-600 hover:underline"
+        >
+          Xem toàn văn Điều {number}
+          <ArrowUpRight size={13} />
+        </button>
+      )}
     </div>
   );
 }

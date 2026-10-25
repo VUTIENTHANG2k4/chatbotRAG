@@ -59,6 +59,7 @@ def chat(req: ChatRequest) -> ChatResponse:
             top_k=req.top_k,
             chat_history=[m.model_dump() for m in req.chat_history],
             filter_metadata=_build_filter_metadata(req),
+            audience=req.audience,
         )
     except Exception as e:
         logger.exception("Chat failed")
@@ -73,9 +74,13 @@ async def chat_stream(req: ChatRequest):
     """Streaming Q&A using Server-Sent Events (SSE).
 
     Event types:
+      - mode    : "rag" | "article" | "refusal", first; sent again as "refusal"
+                  after the answer when the LLM itself refused
       - token   : a chunk of the LLM-generated answer
       - sources : JSON array of source citations, after the answer; empty when
                   the answer is the standard refusal
+      - guide   : role card (where a worker gets help, an employer's procedure)
+                  or null; null on a refusal
       - done    : end of stream
       - error   : error message
     """
@@ -83,12 +88,14 @@ async def chat_stream(req: ChatRequest):
 
     async def event_generator() -> AsyncIterator[bytes]:
         try:
-            stream, sources = await ask_stream_async(
+            stream, sources, mode, guide = await ask_stream_async(
                 question=req.question,
                 top_k=req.top_k,
                 chat_history=[m.model_dump() for m in req.chat_history],
                 filter_metadata=_build_filter_metadata(req),
+                audience=req.audience,
             )
+            yield _sse("mode", json.dumps(mode))
 
             answer = []
             async for token in stream:
@@ -96,9 +103,11 @@ async def chat_stream(req: ChatRequest):
                     answer.append(token)
                     yield _sse("token", json.dumps(token, ensure_ascii=False))
 
-            if is_refusal("".join(answer)):
-                sources = []
+            if mode == "rag" and is_refusal("".join(answer)):
+                sources, guide = [], None
+                yield _sse("mode", json.dumps("refusal"))
             yield _sse("sources", json.dumps(sources, ensure_ascii=False))
+            yield _sse("guide", json.dumps(guide, ensure_ascii=False))
 
             yield _sse("done", "{}")
         except Exception as e:

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, ArrowUpRight, ShieldCheck, Square, Trash2 } from "lucide-react";
+import { ArrowUp, ArrowUpRight, BookOpen, ShieldCheck, Square, Trash2 } from "lucide-react";
 import {
   KeyboardEvent,
   RefObject,
@@ -10,11 +10,14 @@ import {
   useState,
 } from "react";
 import { _historyToApi, askChat, friendlyError, streamChat } from "@/lib/api";
-import type { ChatMessage, HealthResponse, Session } from "@/lib/types";
+import { AUDIENCES, audienceLabel } from "@/lib/audience";
+import type { Audience, ChatMessage, HealthResponse, Session } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import MessageBubble from "./MessageBubble";
 
-const SUGGESTED_QUESTIONS = [
+type Suggestion = { category: string; question: string };
+
+const GENERAL_QUESTIONS: Suggestion[] = [
   {
     category: "Hợp đồng",
     question: "Tôi ký hợp đồng xác định thời hạn 24 tháng, khi hết hạn có được ký tiếp không?",
@@ -33,6 +36,26 @@ const SUGGESTED_QUESTIONS = [
   },
 ];
 
+const WORKER_QUESTIONS: Suggestion[] = [
+  { category: "Nghỉ việc", question: "Công ty nợ lương 2 tháng, tôi có được nghỉ việc ngay mà không cần báo trước không?" },
+  { category: "Trợ cấp", question: "Tôi làm việc 5 năm rồi nghỉ việc thì có được trợ cấp thôi việc không?" },
+  { category: "Thai sản", question: "Tôi đang mang thai, công ty có được đơn phương chấm dứt hợp đồng với tôi không?" },
+  { category: "Làm thêm", question: "Làm thêm giờ vào ngày lễ thì được trả lương ít nhất bao nhiêu?" },
+];
+
+const EMPLOYER_QUESTIONS: Suggestion[] = [
+  { category: "Chấm dứt HĐ", question: "Doanh nghiệp muốn đơn phương chấm dứt hợp đồng với nhân viên thì phải báo trước bao lâu?" },
+  { category: "Nội quy", question: "Doanh nghiệp có 15 lao động có bắt buộc đăng ký nội quy lao động không?" },
+  { category: "Kỷ luật", question: "Thủ tục xử lý kỷ luật sa thải gồm những bước nào?" },
+  { category: "Thử việc", question: "Thời gian thử việc tối đa và lương thử việc tối thiểu là bao nhiêu?" },
+];
+
+const SUGGESTIONS: Record<"worker" | "employer" | "general", Suggestion[]> = {
+  worker: WORKER_QUESTIONS,
+  employer: EMPLOYER_QUESTIONS,
+  general: GENERAL_QUESTIONS,
+};
+
 const PROVIDER_NAMES: Record<string, string> = {
   gemini: "Gemini",
   ollama: "Ollama (cục bộ)",
@@ -43,10 +66,26 @@ interface Props {
   session: Session;
   onUpdate: (session: Session) => void;
   health: HealthResponse | null;
+  onOpenArticle: (n: number) => void;
+  onOpenToc: () => void;
 }
 
-export default function ChatPanel({ session, onUpdate, health }: Props) {
+export default function ChatPanel({
+  session,
+  onUpdate,
+  health,
+  onOpenArticle,
+  onOpenToc,
+}: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>(session.messages);
+  // Who is asking. Sets the prompt, the articles added for the topic and the
+  // help/procedure card (backend role_guide.py). Chosen before the first
+  // question and fixed after it, so one conversation keeps one role; another
+  // role needs a new conversation.
+  const [audience, setAudience] = useState<Audience>(session.audience ?? null);
+  const [roleLocked, setRoleLocked] = useState(
+    Boolean(session.roleLocked) || session.messages.some((m) => m.role === "user"),
+  );
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const isDesktop = useIsDesktop();
@@ -70,14 +109,20 @@ export default function ChatPanel({ session, onUpdate, health }: Props) {
     abortRef.current = null;
     setStreaming(false);
     setMessages(session.messages);
+    setAudience(session.audience ?? null);
+    setRoleLocked(
+      Boolean(session.roleLocked) || session.messages.some((m) => m.role === "user"),
+    );
     setInput("");
-  }, [session.id, session.messages]);
+  }, [session.id, session.messages, session.audience, session.roleLocked]);
 
   // Đồng bộ messages về parent và lưu
   useEffect(() => {
     const updated: Session = {
       ...session,
       messages,
+      audience,
+      roleLocked,
       // Tự đặt title từ câu hỏi đầu tiên
       title:
         session.title ||
@@ -88,7 +133,7 @@ export default function ChatPanel({ session, onUpdate, health }: Props) {
     onUpdate(updated);
     // Không thêm session vào deps để tránh vòng lặp
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages]);
+  }, [messages, audience, roleLocked]);
 
   // Auto-scroll on new content
   useEffect(() => {
@@ -137,6 +182,7 @@ export default function ChatPanel({ session, onUpdate, health }: Props) {
       };
 
       setMessages([...base, userMsg, assistantMsg]);
+      setRoleLocked(true);
       setInput("");
       setStreaming(true);
 
@@ -153,12 +199,15 @@ export default function ChatPanel({ session, onUpdate, health }: Props) {
           const result = await askChat({
             question,
             chatHistory: history,
+            audience,
             signal: ctrl.signal,
           });
           patchLast((last) => ({
             ...last,
             content: result.answer,
             sources: result.sources,
+            mode: result.mode,
+            guide: result.guide,
             isStreaming: false,
           }));
         } catch (e) {
@@ -174,8 +223,11 @@ export default function ChatPanel({ session, onUpdate, health }: Props) {
         await streamChat({
           question,
           chatHistory: history,
+          audience,
           signal: ctrl.signal,
+          onMode: (mode) => patchLast((last) => ({ ...last, mode })),
           onSources: (sources) => patchLast((last) => ({ ...last, sources })),
+          onGuide: (guide) => patchLast((last) => ({ ...last, guide })),
           onToken: (token) => patchLast((last) => ({ ...last, content: last.content + token })),
           onDone: () => {
             patchLast((last) => ({ ...last, isStreaming: false }));
@@ -192,7 +244,7 @@ export default function ChatPanel({ session, onUpdate, health }: Props) {
         setStreaming(false);
       }
     },
-    [messages, streaming],
+    [messages, streaming, audience],
   );
 
   /** Re-ask the last question, replacing its answer (or error). */
@@ -233,6 +285,9 @@ export default function ChatPanel({ session, onUpdate, health }: Props) {
       streaming={streaming}
       external={external}
       compact={!isDesktop}
+      audience={audience}
+      onAudience={setAudience}
+      roleLocked={roleLocked}
     />
   );
 
@@ -251,6 +306,13 @@ export default function ChatPanel({ session, onUpdate, health }: Props) {
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <button
+            onClick={onOpenToc}
+            className="inline-flex items-center gap-1.5 rounded-[10px] border border-line bg-white px-2.5 py-1.5 text-[13px] font-medium text-ink-2 transition-colors hover:text-brand-600"
+          >
+            <BookOpen size={15} />
+            Mục lục
+          </button>
           {providerName && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 text-xs font-medium text-ink-2">
               <span className="h-[7px] w-[7px] rounded-full bg-green-600" />
@@ -270,7 +332,12 @@ export default function ChatPanel({ session, onUpdate, health }: Props) {
 
       {messages.length === 0 ? (
         <div className="flex-1 overflow-y-auto px-4 py-6 md:px-10 md:py-10">
-          <EmptyState onPick={(q) => send(q)} composer={inlineComposer ? composer : null} />
+          <EmptyState
+            onPick={(q) => send(q)}
+            composer={inlineComposer ? composer : null}
+            suggestions={SUGGESTIONS[audience ?? "general"]}
+            onOpenToc={onOpenToc}
+          />
         </div>
       ) : (
         <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-5 md:px-10 md:py-7">
@@ -285,6 +352,7 @@ export default function ChatPanel({ session, onUpdate, health }: Props) {
                     ? retryLast
                     : undefined
                 }
+                onOpenArticle={onOpenArticle}
               />
             ))}
           </div>
@@ -322,8 +390,14 @@ function Composer({
   streaming,
   external,
   compact,
+  audience,
+  onAudience,
+  roleLocked,
 }: {
   compact: boolean;
+  audience: Audience;
+  onAudience: (a: Audience) => void;
+  roleLocked: boolean;
   taRef: RefObject<HTMLTextAreaElement>;
   value: string;
   onChange: (v: string) => void;
@@ -336,6 +410,11 @@ function Composer({
   const canSend = Boolean(value.trim());
   return (
     <div className="space-y-2">
+      {roleLocked ? (
+        <RoleLock value={audience} />
+      ) : (
+        <AudienceSwitch value={audience} onChange={onAudience} disabled={streaming} />
+      )}
       <div className="rounded-2xl border border-line bg-white p-3 shadow-composer transition focus-within:border-brand-400 focus-within:ring-4 focus-within:ring-brand-100 md:p-3.5">
         <div className="flex items-end gap-2.5 md:flex-col md:items-stretch">
           <textarea
@@ -402,12 +481,74 @@ function Composer({
   );
 }
 
+function AudienceSwitch({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: Audience;
+  onChange: (a: Audience) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="flex items-center gap-2 px-1">
+      <span className="hidden text-xs text-ink-3 sm:inline">Bạn hỏi với tư cách</span>
+      <div
+        role="radiogroup"
+        aria-label="Bạn hỏi với tư cách"
+        className="inline-flex rounded-full border border-line bg-white p-0.5"
+      >
+        {AUDIENCES.map((a) => {
+          const active = a.value === value;
+          return (
+            <button
+              key={a.label}
+              role="radio"
+              aria-checked={active}
+              disabled={disabled}
+              onClick={() => onChange(a.value)}
+              className={cn(
+                "rounded-full px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50",
+                active ? "bg-brand-600 text-white" : "text-ink-2 hover:bg-paper-muted",
+              )}
+            >
+              <span className="sm:hidden">{a.short}</span>
+              <span className="hidden sm:inline">{a.label}</span>
+            </button>
+          );
+        })}
+      </div>
+      <span className="hidden text-[11px] text-ink-3 md:inline">· giữ nguyên trong cuộc hỏi này</span>
+    </div>
+  );
+}
+
+/** The conversation's role, fixed after the first question. */
+function RoleLock({ value }: { value: Audience }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs">
+      <span className="text-ink-3">Cuộc hỏi này dành cho</span>
+      <span
+        data-testid="role-locked"
+        className="rounded-full border border-brand-200 bg-brand-100 px-2.5 py-0.5 font-medium text-brand-600"
+      >
+        {audienceLabel(value)}
+      </span>
+      <span className="text-[11px] text-ink-3">· Muốn hỏi với vai khác, tạo cuộc hỏi đáp mới</span>
+    </div>
+  );
+}
+
 function EmptyState({
   onPick,
   composer,
+  suggestions,
+  onOpenToc,
 }: {
   onPick: (q: string) => void;
   composer: React.ReactNode;
+  suggestions: Suggestion[];
+  onOpenToc: () => void;
 }) {
   return (
     <div className="mx-auto flex min-h-full max-w-[760px] flex-col justify-center gap-6 md:gap-7">
@@ -432,7 +573,7 @@ function EmptyState({
       <div className="space-y-3">
         <p className="text-xs font-semibold text-ink-3">Thử một câu hỏi</p>
         <div className="grid gap-2.5 sm:grid-cols-2 md:gap-3">
-          {SUGGESTED_QUESTIONS.map(({ category, question }) => (
+          {suggestions.map(({ category, question }) => (
             <button
               key={question}
               onClick={() => onPick(question)}
@@ -448,6 +589,13 @@ function EmptyState({
             </button>
           ))}
         </div>
+        <button
+          onClick={onOpenToc}
+          className="inline-flex items-center gap-1.5 text-left text-[13px] font-medium text-brand-600 hover:underline"
+        >
+          <BookOpen size={14} className="shrink-0" />
+          Hoặc tra cứu mục lục Bộ luật · gõ &quot;Điều 35&quot; để xem toàn văn
+        </button>
       </div>
     </div>
   );

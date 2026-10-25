@@ -15,7 +15,7 @@ Hệ thống chỉ được trả lời từ tài liệu đã nạp. Mỗi câu 
 - Hỏi đáp trên Văn bản hợp nhất Bộ luật Lao động (18/VBHN-VPQH).
 - Tìm kiếm lai: vector và từ khóa, rồi gộp bằng Reciprocal Rank Fusion.
 - Cắt văn bản theo từng Điều, lặp tiêu đề Điều ở mọi đoạn con.
-- Giao diện chat, nhiều phiên hội thoại, lọc loại văn bản và năm, kèm nguồn trích dẫn.
+- Giao diện chat, nhiều phiên hội thoại, kèm nguồn trích dẫn. API có lọc theo loại văn bản và năm (giao diện chưa có ô lọc).
 
 ## 3. Người dùng
 
@@ -29,10 +29,11 @@ Câu trả lời là tra cứu, không thay tư vấn pháp lý.
 ## 4. Cách hệ thống trả lời
 
 1. Câu hỏi được embed bằng `keepitreal/vietnamese-sbert` (768 chiều, đã chuẩn hóa).
-2. Qdrant tìm các đoạn gần nghĩa. BM25 tìm các đoạn trùng từ khóa pháp lý.
-3. Hai danh sách gộp bằng RRF (`k = 60`), lấy top 5.
-4. Các đoạn đó đưa vào prompt. Mô hình phải nêu số liệu đúng như tài liệu (ngày, giờ, tháng, phần trăm, mức tiền) và đánh dấu nguồn `[1]`, `[2]`.
-5. Giao diện hiện câu trả lời cùng thẻ nguồn.
+2. Qdrant tìm các đoạn gần nghĩa, chỉ giữ đoạn có cosine từ 0,45 trở lên (`VECTOR_MIN_SCORE`). BM25 tìm các đoạn trùng từ khóa pháp lý.
+3. Nếu không đoạn nào qua ngưỡng, hệ thống trả lời từ chối ngay mà không gọi mô hình sinh. Ngưỡng 0,45 chọn từ bộ 100 câu: câu trong phạm vi có điểm cao nhất từ 0,531, câu ngoài phạm vi từ 0,296 đến 0,625.
+4. Hai danh sách gộp bằng RRF (`k = 60`), lấy top 5.
+5. Các đoạn đó đưa vào prompt. Mô hình phải nêu số liệu đúng như tài liệu (ngày, giờ, tháng, phần trăm, mức tiền) và đánh dấu nguồn `[1]`, `[2]`.
+6. Giao diện hiện câu trả lời cùng thẻ nguồn. Khi câu trả lời là từ chối, không hiện nguồn.
 
 ## 5. Công nghệ
 
@@ -47,11 +48,17 @@ Câu trả lời là tra cứu, không thay tư vấn pháp lý.
 
 ## 6. Dữ liệu
 
-Một file: 18-vbhn-vpqh.pdf, bản scan Văn bản hợp nhất Bộ luật Lao động. Chữ được OCR sẵn, rồi cắt lại theo Điều.
+Một file: 18-vbhn-vpqh.pdf, bản scan 86 trang Văn bản hợp nhất Bộ luật Lao động. Chữ được OCR một lần (Tesseract, 300 dpi), lưu theo từng trang, rồi cắt lại theo Điều. Tái lập chỉ mục không cần OCR lại: `backend/scripts/reindex_from_ocr.py`.
 
-Kết quả chỉ mục: **618 đoạn**. Mỗi đoạn mang metadata nguồn, loại văn bản, năm, số Điều và tiêu đề Điều. Bộ lọc trên giao diện áp vào cả nhánh vector và nhánh BM25.
+Kết quả chỉ mục: **596 đoạn**, gồm 216 Điều theo đúng thứ tự và 6 đoạn ghi chú. Mỗi đoạn mang metadata nguồn, loại văn bản, năm, số Điều và tiêu đề Điều. Bộ lọc của API áp vào cả nhánh vector và nhánh BM25.
 
-OCR trên Windows cần Tesseract và Poppler. Bản đang chạy không OCR lại file này.
+Ba lỗi của bản scan đã xử lý:
+
+- Trang 15 và 16 bị scan đảo thứ tự, làm đoạn của Điều 35 và 36 lẫn vào nhau. Script tái lập đảo lại hai trang này.
+- Phần chú thích cuối trang trích nguyên văn các luật sửa đổi (ví dụ Luật Dân số 113/2025/QH15), có cả dòng "Điều 30. Hiệu lực thi hành". Các chú thích này tách thành đoạn ghi chú riêng, không bị đọc thành Điều của Bộ luật.
+- File thiếu hai trang in, nên **Điều 76 đến 79** (thỏa ước lao động tập thể) không có trong chỉ mục.
+
+OCR trên Windows cần Tesseract và Poppler.
 
 ## 7. Chức năng đã có
 
@@ -61,22 +68,45 @@ OCR trên Windows cần Tesseract và Poppler. Bản đang chạy không OCR l�
 - Upload PDF, DOCX, TXT và ảnh trên máy dev; PDF scan đi qua OCR.
 - Quét đệ quy thư mục `data/` và tự nạp khi bật auto-ingest.
 - Nhận metadata văn bản hợp nhất.
-- Lọc theo loại văn bản và năm.
+- Lọc theo loại văn bản và năm ở tầng API.
+- Từ chối không gọi mô hình khi không có đoạn nào đủ gần; không hiện nguồn khi câu trả lời là từ chối.
+- Giới hạn độ dài câu hỏi, tối đa 10 câu hỏi mỗi phút cho mỗi IP, lỗi trả về client là thông báo chung.
 - Câu hỏi gợi ý đúng miền hợp đồng lao động.
 - Cảnh báo trên giao diện public: câu hỏi được xử lý qua dịch vụ AI bên ngoài.
 
 ## 8. Kết quả đánh giá
 
-Bộ 100 câu bám Văn bản hợp nhất: 25 dễ, 30 trung bình, 25 khó, 20 câu ngoài phạm vi. Không chấm bằng BLEU hay ROUGE. Câu trong phạm vi được chấm theo việc nhắc đúng sự kiện và có trích dẫn. Câu ngoài phạm vi được chấm theo việc từ chối.
+Bộ 100 câu bám Văn bản hợp nhất: 25 dễ, 30 trung bình, 25 khó, 20 câu ngoài phạm vi. Không chấm bằng BLEU hay ROUGE. Câu trong phạm vi được chấm theo việc nêu đủ các mốc số liệu bắt buộc, nhắc đúng nội dung và có trích dẫn. Câu ngoài phạm vi được chấm theo việc từ chối.
 
-Sau khi cắt theo Điều, trên chỉ mục 618 đoạn:
+Bộ câu hỏi do một mô hình khác sinh ra, sau đó được đối chiếu lại với nguyên văn Điều luật (báo cáo ở `docs/eval/golden_review_round1.md`). Lượt rà đầu sửa 19 câu có tiêu chí chấm sai hoặc đáp án thiếu ý. Luật chấm cũng được siết: số phải khớp nguyên vẹn ("5 ngày" không khớp "365 ngày") và phải nêu đủ mọi mốc.
+
+Kết quả hiện tại, chỉ mục 596 đoạn, mô hình sinh Ollama `qwen2.5:3b` chạy trên máy:
 
 | Hạng mục | Kết quả |
 |---|---|
-| Truy xuất, 80 câu trong phạm vi | 73/80 |
-| Sinh câu trả lời, cả 100 câu | 68/100 |
-| Sinh câu trả lời, 80 câu trong phạm vi | 48/80 |
-| Mốc cũ, trước khi cắt theo Điều | sinh 60/100, truy xuất 69/80 |
+| Truy xuất, 80 câu trong phạm vi | 75/80 |
+| Sinh câu trả lời, cả 100 câu | 76/100 |
+| Sinh câu trả lời, 80 câu trong phạm vi | 56/80 |
+| Dễ / trung bình / khó | 20/25, 19/30, 17/25 |
+| Từ chối đúng, 20 câu ngoài phạm vi | 20/20 |
+| Có trích dẫn | 98,8% |
 
+Diễn biến trên cùng bộ câu hỏi đã sửa và cùng cách chấm:
 
+| Mốc | Sinh 100 câu | Truy xuất 80 câu |
+|---|---|---|
+| Chỉ mục cũ 618 đoạn (đảo trang, lẫn chú thích) | 68 | 73 |
+| Chỉ mục 596 đoạn sau khi OCR lại | 77 | 75 |
+| Thêm ngưỡng điểm vector 0,45 | 76 | 75 |
 
+Ngưỡng 0,45 làm điểm sinh giảm 1 câu, đổi lại 12/20 câu ngoài phạm vi không cần gọi mô hình sinh.
+
+## 9. Hạn chế đã biết
+
+- Điểm ở trên đo bằng mô hình 3B chạy trên máy. Bản public dùng Gemini, chưa được chấm trên bộ 100 câu.
+- Nhóm câu khó còn yếu: mô hình 3B hay bỏ sót mốc số khi một câu hỏi cần nhiều Điều.
+- Mô hình đôi khi ghi sai năm của Bộ luật vì metadata của văn bản hợp nhất không có năm ban hành.
+- Chỉ có một văn bản, chưa có chế độ đối chiếu điều khoản hợp đồng với luật.
+- Giao diện chưa có ô lọc theo loại văn bản và năm.
+- Bản public cần ba dịch vụ ngoài đều còn hạn mức: Hugging Face (embedding), Gemini (sinh câu trả lời) và Qdrant Cloud. Hugging Face Inference tính credit; hết credit thì mọi câu hỏi đều lỗi.
+- Chưa có test tự động.

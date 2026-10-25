@@ -1,12 +1,14 @@
 "use client";
 
-import { AlertTriangle, BookOpen, Check, Copy, RefreshCw } from "lucide-react";
+import { AlertTriangle, BookOpen, Check, Copy, FileText, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { ArticleText, OTHER_LAW_AFTER } from "./ArticleText";
 import Logo from "./Logo";
+import RoleGuideCard from "./RoleGuideCard";
 import SourceCard from "./SourceCard";
 
 // The prompt asks for these three bold titles; render them as section labels.
@@ -14,11 +16,21 @@ const SECTION_TITLE = /\*\*\s*(Quy định áp dụng|Căn cứ pháp lý|Lưu �
 // [n] citations that are not already markdown links.
 const CITATION = /\[(\d{1,2})\](?!\()/g;
 const CITE_HREF = "#cite-";
+// "Điều 35" mentioned in an answer opens that article. The character before is
+// captured, not looked behind: Safari before 16.4 rejects lookbehind.
+const ARTICLE_MENTION = /(^|[^[])Điều\s+(\d{1,3})\b(?!\])/g;
+const ARTICLE_HREF = "#article-";
 
 function prepare(content: string): string {
   return content
     .replace(SECTION_TITLE, "\n\n#### $1\n\n")
-    .replace(CITATION, `[$1](${CITE_HREF}$1)`);
+    .replace(CITATION, `[$1](${CITE_HREF}$1)`)
+    .replace(ARTICLE_MENTION, (match, before: string, n: string, offset: number, all: string) => {
+      const end = offset + match.length;
+      return OTHER_LAW_AFTER.test(all.slice(end, end + 40))
+        ? match
+        : `${before}[Điều ${n}](${ARTICLE_HREF}${n})`;
+    });
 }
 
 interface Props {
@@ -26,9 +38,10 @@ interface Props {
   msg: ChatMessage;
   /** Present on the last answer: re-ask its question. */
   onRetry?: () => void;
+  onOpenArticle: (n: number) => void;
 }
 
-export default function MessageBubble({ id, msg, onRetry }: Props) {
+export default function MessageBubble({ id, msg, onRetry, onOpenArticle }: Props) {
   const [showSources, setShowSources] = useState(true);
   const [copied, setCopied] = useState(false);
 
@@ -80,6 +93,17 @@ export default function MessageBubble({ id, msg, onRetry }: Props) {
 
   const components: Components = {
     a: ({ href, children }) => {
+      if (href?.startsWith(ARTICLE_HREF)) {
+        return (
+          <button
+            type="button"
+            onClick={() => onOpenArticle(Number(href.slice(ARTICLE_HREF.length)))}
+            className="font-medium text-brand-600 underline decoration-brand-200 underline-offset-2 hover:decoration-brand-600"
+          >
+            {children}
+          </button>
+        );
+      }
       if (href?.startsWith(CITE_HREF)) {
         const n = Number(href.slice(CITE_HREF.length));
         const known = n >= 1 && n <= sources.length;
@@ -114,6 +138,16 @@ export default function MessageBubble({ id, msg, onRetry }: Props) {
   };
 
   const done = !msg.isStreaming && Boolean(msg.content);
+
+  if (msg.mode === "article" && done) {
+    return (
+      <ArticleAnswer
+        content={msg.content}
+        number={sources[0]?.dieu ? Number(sources[0].dieu) : null}
+        onOpenArticle={onOpenArticle}
+      />
+    );
+  }
 
   return (
     <div className="space-y-3.5 animate-fade-in">
@@ -153,6 +187,8 @@ export default function MessageBubble({ id, msg, onRetry }: Props) {
         )}
       </div>
 
+      {done && msg.guide && <RoleGuideCard guide={msg.guide} onOpenArticle={onOpenArticle} />}
+
       {sources.length > 0 && (
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
@@ -167,7 +203,13 @@ export default function MessageBubble({ id, msg, onRetry }: Props) {
           {showSources && (
             <div className="-mx-4 flex snap-x gap-2.5 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-3 md:gap-3.5 md:overflow-visible md:px-0">
               {sources.map((src, i) => (
-                <SourceCard key={i} id={sourceId(i + 1)} index={i + 1} source={src} />
+                <SourceCard
+                  key={i}
+                  id={sourceId(i + 1)}
+                  index={i + 1}
+                  source={src}
+                  onOpenArticle={onOpenArticle}
+                />
               ))}
             </div>
           )}
@@ -193,6 +235,50 @@ export default function MessageBubble({ id, msg, onRetry }: Props) {
             </button>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Whole article returned for "Điều N nói gì?": shown as text, not as an AI answer. */
+function ArticleAnswer({
+  content,
+  number,
+  onOpenArticle,
+}: {
+  content: string;
+  number: number | null;
+  onOpenArticle: (n: number) => void;
+}) {
+  const [, heading = "", body = content] = content.match(/^\*\*(.+?)\*\*\n+([\s\S]*)$/) ?? [];
+  return (
+    <div className="space-y-3.5 animate-fade-in">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Logo size={28} />
+        <span className="text-[13px] font-semibold">Trợ lý pháp luật</span>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-100 px-2.5 py-0.5 text-xs font-medium text-brand-600">
+          <FileText size={12} />
+          Toàn văn · không qua AI
+        </span>
+      </div>
+      <div className="rounded-2xl border border-line bg-white p-4 shadow-card md:p-[22px]">
+        {heading && (
+          <h3 className="mb-3 font-serif text-[19px] font-semibold leading-[26px]">{heading}</h3>
+        )}
+        {number === null ? (
+          <p className="text-[15px] leading-[24px] text-ink-2">{body}</p>
+        ) : (
+          <ArticleText text={body} self={number} onOpenArticle={onOpenArticle} />
+        )}
+      </div>
+      {number !== null && (
+        <button
+          onClick={() => onOpenArticle(number)}
+          className="inline-flex items-center gap-1.5 rounded-[10px] px-1.5 py-1.5 text-[13px] font-medium text-ink-2 hover:bg-paper-muted"
+        >
+          <BookOpen size={14} />
+          Mở trong mục lục
+        </button>
       )}
     </div>
   );

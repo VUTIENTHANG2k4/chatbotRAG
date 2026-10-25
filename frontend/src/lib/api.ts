@@ -1,7 +1,12 @@
 import type {
+  AnswerMode,
+  Article,
+  ArticleIndex,
+  Audience,
   ChatMessage,
   DocumentListResponse,
   HealthResponse,
+  RoleGuide,
   Source,
 } from "./types";
 
@@ -67,6 +72,34 @@ export const health = () => request<HealthResponse>("/health");
 export interface ChatResult {
   answer: string;
   sources: Source[];
+  mode?: AnswerMode;
+  guide?: RoleGuide | null;
+}
+
+// ── Articles ──────────────────────────────────────────────────────────
+
+let articleIndex: Promise<ArticleIndex> | null = null;
+const articleCache = new Map<number, Promise<Article>>();
+
+/** Table of contents, fetched once per page load. */
+export function getArticleIndex(): Promise<ArticleIndex> {
+  articleIndex ??= request<ArticleIndex>("/articles").catch((e) => {
+    articleIndex = null;
+    throw e;
+  });
+  return articleIndex;
+}
+
+export function getArticle(n: number): Promise<Article> {
+  let p = articleCache.get(n);
+  if (!p) {
+    p = request<Article>(`/articles/${n}`).catch((e) => {
+      articleCache.delete(n);
+      throw e;
+    });
+    articleCache.set(n, p);
+  }
+  return p;
 }
 
 /** One-shot answer. Used when the browser calls Render directly: tiny SSE
@@ -77,6 +110,7 @@ export async function askChat(opts: {
   topK?: number;
   filterDocType?: string;
   filterYear?: string;
+  audience?: Audience;
   signal?: AbortSignal;
 }): Promise<ChatResult> {
   const body = JSON.stringify({
@@ -85,6 +119,7 @@ export async function askChat(opts: {
     ...(opts.topK ? { top_k: opts.topK } : {}),
     filter_doc_type: opts.filterDocType || null,
     filter_year: opts.filterYear || null,
+    ...(opts.audience ? { audience: opts.audience } : {}),
   });
   const run = () =>
     request<ChatResult>("/chat", { method: "POST", body, signal: opts.signal });
@@ -110,8 +145,11 @@ export interface StreamChatOptions {
   topK?: number;
   filterDocType?: string;
   filterYear?: string;
+  audience?: Audience;
   signal?: AbortSignal;
+  onMode?: (mode: AnswerMode) => void;
   onSources: (sources: Source[]) => void;
+  onGuide?: (guide: RoleGuide | null) => void;
   onToken: (token: string) => void;
   onDone: () => void;
   onError: (err: string) => void;
@@ -127,6 +165,7 @@ export async function streamChat(opts: StreamChatOptions): Promise<void> {
       ...(opts.topK ? { top_k: opts.topK } : {}),
       filter_doc_type: opts.filterDocType || null,
       filter_year: opts.filterYear || null,
+      ...(opts.audience ? { audience: opts.audience } : {}),
     }),
     signal: opts.signal,
   });
@@ -158,9 +197,17 @@ export async function streamChat(opts: StreamChatOptions): Promise<void> {
         if (!evt.trim()) continue;
         const { event, data } = parseSSE(evt);
 
-        if (event === "sources") {
+        if (event === "mode") {
+          try {
+            opts.onMode?.(JSON.parse(data) as AnswerMode);
+          } catch {}
+        } else if (event === "sources") {
           try {
             opts.onSources(JSON.parse(data) as Source[]);
+          } catch {}
+        } else if (event === "guide") {
+          try {
+            opts.onGuide?.(JSON.parse(data) as RoleGuide | null);
           } catch {}
         } else if (event === "token") {
           try {

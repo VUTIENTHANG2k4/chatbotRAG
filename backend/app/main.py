@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import chat, documents, health
+from app.api.routes import articles, chat, documents, health
 from app.core.config import settings
 from app.core.logging import get_logger, setup_logging
 
@@ -83,6 +83,7 @@ app.add_middleware(CORSMiddleware, **_cors_kwargs)
 app.include_router(health.router, prefix=settings.api_prefix)
 app.include_router(documents.router, prefix=settings.api_prefix)
 app.include_router(chat.router, prefix=settings.api_prefix)
+app.include_router(articles.router, prefix=settings.api_prefix)
 
 
 @app.get("/")

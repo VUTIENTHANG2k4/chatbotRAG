@@ -1,0 +1,325 @@
+{
+ "notes": "Câu mẫu có nhãn chủ đề cho role_guide (láng giềng gần nhất). Bản sao của routing_set.json > topics (tập dev); tập topics_test không được đưa vào đây.",
+ "examples": [
+  {
+   "q": "Công ty nợ lương tôi 2 tháng, tôi phải làm gì?",
+   "topics": [
+    "dispute"
+   ]
+  },
+  {
+   "q": "Công ty chậm trả lương 15 ngày có vi phạm không?",
+   "topics": [
+    "dispute"
+   ]
+  },
+  {
+   "q": "Sếp trừ lương vì tôi đi muộn 5 phút có đúng luật không?",
+   "topics": [
+    "dispute"
+   ]
+  },
+  {
+   "q": "Công ty không đóng bảo hiểm xã hội cho tôi thì tôi khiếu nại ở đâu?",
+   "topics": [
+    "dispute"
+   ]
+  },
+  {
+   "q": "Tôi bị quấy rối tình dục ở nơi làm việc thì làm sao?",
+   "topics": [
+    "dispute"
+   ]
+  },
+  {
+   "q": "Công ty ép tôi ký đơn xin nghỉ việc",
+   "topics": [
+    "dispute",
+    "termination"
+   ]
+  },
+  {
+   "q": "Tôi bị đuổi việc không lý do, có được bồi thường không?",
+   "topics": [
+    "dispute",
+    "termination"
+   ]
+  },
+  {
+   "q": "Công ty đơn phương chấm dứt hợp đồng trái pháp luật với tôi",
+   "topics": [
+    "dispute",
+    "termination"
+   ]
+  },
+  {
+   "q": "Tôi muốn khởi kiện công ty ra tòa vì không trả trợ cấp thôi việc",
+   "topics": [
+    "dispute",
+    "termination"
+   ]
+  },
+  {
+   "q": "Tranh chấp lao động cá nhân phải hòa giải trước không?",
+   "topics": [
+    "dispute"
+   ]
+  },
+  {
+   "q": "Thời hiệu yêu cầu giải quyết tranh chấp lao động là bao lâu?",
+   "topics": [
+    "dispute"
+   ]
+  },
+  {
+   "q": "Công ty cắt giảm lương của tôi khi tôi đi làm lại sau thai sản",
+   "topics": [
+    "dispute"
+   ]
+  },
+  {
+   "q": "Tôi bị phạt tiền vì làm hỏng hàng, công ty có được làm vậy không?",
+   "topics": [
+    "dispute",
+    "discipline"
+   ]
+  },
+  {
+   "q": "Công ty giữ bằng đại học bản gốc của tôi có đúng không?",
+   "topics": [
+    "dispute"
+   ]
+  },
+  {
+   "q": "Làm thêm giờ mà công ty không trả tiền thì sao?",
+   "topics": [
+    "dispute"
+   ]
+  },
+  {
+   "q": "Tôi bị kỷ luật khiển trách oan, khiếu nại thế nào?",
+   "topics": [
+    "dispute",
+    "discipline"
+   ]
+  },
+  {
+   "q": "Thủ tục xử lý kỷ luật lao động gồm những bước nào?",
+   "topics": [
+    "discipline"
+   ]
+  },
+  {
+   "q": "Thời hiệu xử lý kỷ luật lao động là bao lâu?",
+   "topics": [
+    "discipline"
+   ]
+  },
+  {
+   "q": "Những trường hợp nào bị sa thải?",
+   "topics": [
+    "discipline",
+    "termination"
+   ]
+  },
+  {
+   "q": "Có được kỷ luật nhân viên đang nghỉ thai sản không?",
+   "topics": [
+    "discipline"
+   ]
+  },
+  {
+   "q": "Hình thức kéo dài thời hạn nâng lương áp dụng tối đa bao lâu?",
+   "topics": [
+    "discipline"
+   ]
+  },
+  {
+   "q": "Doanh nghiệp được tạm đình chỉ công việc của nhân viên trong bao lâu?",
+   "topics": [
+    "discipline"
+   ]
+  },
+  {
+   "q": "Nhân viên tự ý bỏ việc 5 ngày thì có sa thải được không?",
+   "topics": [
+    "discipline",
+    "termination"
+   ]
+  },
+  {
+   "q": "Cách chức có phải là một hình thức kỷ luật lao động không?",
+   "topics": [
+    "discipline"
+   ]
+  },
+  {
+   "q": "Công ty 15 người có phải đăng ký nội quy lao động không?",
+   "topics": [
+    "rules"
+   ]
+  },
+  {
+   "q": "Nội quy lao động phải có những nội dung gì?",
+   "topics": [
+    "rules"
+   ]
+  },
+  {
+   "q": "Hồ sơ đăng ký nội quy lao động gồm những gì?",
+   "topics": [
+    "rules"
+   ]
+  },
+  {
+   "q": "Sửa đổi nội quy có phải lấy ý kiến công đoàn không?",
+   "topics": [
+    "rules"
+   ]
+  },
+  {
+   "q": "Nội quy có hiệu lực sau bao nhiêu ngày?",
+   "topics": [
+    "rules"
+   ]
+  },
+  {
+   "q": "Doanh nghiệp muốn đơn phương chấm dứt hợp đồng phải báo trước bao lâu?",
+   "topics": [
+    "termination"
+   ]
+  },
+  {
+   "q": "Người lao động nghỉ việc phải báo trước mấy ngày?",
+   "topics": [
+    "termination"
+   ]
+  },
+  {
+   "q": "Hết hạn hợp đồng có được trợ cấp thôi việc không?",
+   "topics": [
+    "termination"
+   ]
+  },
+  {
+   "q": "Công ty cắt giảm nhân sự vì lý do kinh tế phải làm gì?",
+   "topics": [
+    "termination"
+   ]
+  },
+  {
+   "q": "Trợ cấp mất việc làm được tính thế nào?",
+   "topics": [
+    "termination"
+   ]
+  },
+  {
+   "q": "Sau khi nghỉ việc bao lâu công ty phải thanh toán hết tiền?",
+   "topics": [
+    "termination"
+   ]
+  },
+  {
+   "q": "Hai bên thỏa thuận chấm dứt hợp đồng có cần văn bản không?",
+   "topics": [
+    "termination"
+   ]
+  },
+  {
+   "q": "Nghỉ phép năm được bao nhiêu ngày?",
+   "topics": []
+  },
+  {
+   "q": "Công ty có cho phép làm thêm giờ vào chủ nhật không?",
+   "topics": []
+  },
+  {
+   "q": "Thời gian thử việc tối đa là bao lâu?",
+   "topics": []
+  },
+  {
+   "q": "Lương thử việc ít nhất bằng bao nhiêu phần trăm?",
+   "topics": []
+  },
+  {
+   "q": "Sinh con thứ hai được nghỉ thai sản bao lâu?",
+   "topics": []
+  },
+  {
+   "q": "Làm thêm giờ ngày lễ được trả lương thế nào?",
+   "topics": []
+  },
+  {
+   "q": "Hợp đồng lao động phải có những nội dung chủ yếu nào?",
+   "topics": []
+  },
+  {
+   "q": "Người lao động được nghỉ Tết mấy ngày?",
+   "topics": []
+  },
+  {
+   "q": "Giấy phép lao động của người nước ngoài có thời hạn bao lâu?",
+   "topics": []
+  },
+  {
+   "q": "Độ tuổi nghỉ hưu của lao động nam năm 2026 là bao nhiêu?",
+   "topics": []
+  },
+  {
+   "q": "Thời giờ làm việc bình thường tối đa một ngày là bao nhiêu giờ?",
+   "topics": []
+  },
+  {
+   "q": "Được tạm ứng lương tối đa bao nhiêu?",
+   "topics": []
+  },
+  {
+   "q": "Người giúp việc gia đình có cần ký hợp đồng bằng văn bản không?",
+   "topics": []
+  },
+  {
+   "q": "Lao động chưa thành niên được làm những công việc gì?",
+   "topics": []
+  },
+  {
+   "q": "Thỏa ước lao động tập thể có hiệu lực bao lâu?",
+   "topics": []
+  },
+  {
+   "q": "Ca đêm được tính từ mấy giờ?",
+   "topics": []
+  },
+  {
+   "q": "Nghỉ việc riêng khi kết hôn được mấy ngày có lương?",
+   "topics": []
+  },
+  {
+   "q": "Quy chế thưởng do ai quyết định?",
+   "topics": []
+  },
+  {
+   "q": "Cho thuê lại lao động tối đa bao lâu?",
+   "topics": []
+  },
+  {
+   "q": "Doanh nghiệp có phải trả phí chuyển khoản lương không?",
+   "topics": []
+  },
+  {
+   "q": "Đối thoại tại nơi làm việc định kỳ bao lâu một lần?",
+   "topics": []
+  },
+  {
+   "q": "Phép năm chưa nghỉ hết có được trả tiền không?",
+   "topics": []
+  },
+  {
+   "q": "Lao động nữ mang thai có được làm ca đêm không?",
+   "topics": []
+  },
+  {
+   "q": "Có được ký hợp đồng lao động với người 14 tuổi không?",
+   "topics": []
+  }
+ ]
+}

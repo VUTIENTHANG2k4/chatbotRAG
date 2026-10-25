@@ -9,6 +9,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { audienceLabel } from "@/lib/audience";
 import type { HealthResponse, Session } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import Logo from "./Logo";
@@ -27,6 +28,7 @@ interface Props {
   onSelect: (id: string) => void;
   onNew: () => void;
   onDelete: (id: string) => void;
+  onOpenToc: () => void;
 }
 
 function formatDate(ts: number): string {
@@ -55,6 +57,7 @@ export default function SessionSidebar({
   onSelect,
   onNew,
   onDelete,
+  onOpenToc,
 }: Props) {
   // Collapsed styles only apply from md up; the mobile drawer is always full.
   const rail = !open;
@@ -103,7 +106,7 @@ export default function SessionSidebar({
         </div>
 
         {/* New session */}
-        <div className={cn("px-4 py-1", rail && "md:flex md:justify-center md:px-2")}>
+        <div className={cn("px-4 py-1", rail && "md:flex md:flex-col md:items-center md:px-2")}>
           <button
             onClick={onNew}
             className={cn(
@@ -114,6 +117,18 @@ export default function SessionSidebar({
           >
             <Plus size={16} className="shrink-0" />
             <span className={cn(rail && "md:hidden")}>Cuộc hỏi đáp mới</span>
+          </button>
+          <button
+            onClick={onOpenToc}
+            className={cn(
+              "mt-2 flex w-full items-center justify-center gap-2 rounded-[10px] border border-line bg-white px-3.5 py-2 text-sm font-medium text-ink-2 transition-colors hover:text-brand-600",
+              rail && "md:h-10 md:w-10 md:p-0",
+            )}
+            aria-label="Tra cứu Bộ luật"
+            title="Tra cứu Bộ luật"
+          >
+            <BookOpen size={16} className="shrink-0" />
+            <span className={cn(rail && "md:hidden")}>Tra cứu Bộ luật</span>
           </button>
         </div>
 
@@ -152,7 +167,10 @@ export default function SessionSidebar({
                       >
                         {s.title || "Cuộc hỏi đáp mới"}
                       </p>
-                      <p className="mt-0.5 text-[11px] text-ink-3">{formatDate(s.createdAt)}</p>
+                      <p className="mt-0.5 text-[11px] text-ink-3">
+                        {formatDate(s.createdAt)}
+                        {s.audience && ` · ${audienceLabel(s.audience)}`}
+                      </p>
                     </div>
                     <button
                       onClick={(e) => {

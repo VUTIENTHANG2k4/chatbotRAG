@@ -19,6 +19,22 @@ class Source(BaseModel):
     chunk_index: Optional[int] = None
     snippet: str
     rrf_score: float
+    # Article number of the chunk, so the UI can open the whole article.
+    dieu: Optional[str] = None
+
+
+class GuideItem(BaseModel):
+    text: str
+    dieu: Optional[int] = None
+
+
+class Guide(BaseModel):
+    """Fixed card shown under the answer for the chosen role (no LLM)."""
+    key: str
+    title: str
+    items: List[GuideItem]
+    # Information that is not from the indexed law.
+    note: Optional[str] = None
 
 
 class ChatRequest(BaseModel):
@@ -36,12 +52,19 @@ class ChatRequest(BaseModel):
         max_length=10,
         description="Lọc theo năm văn bản, ví dụ: 2019, 2020",
     )
+    # Who is asking; changes tone and focus of the answer and adds the articles
+    # and the guide card that role needs (see services/role_guide.py).
+    audience: Optional[Literal["worker", "employer"]] = None
 
 
 class ChatResponse(BaseModel):
     answer: str
     sources: List[Source]
     query: str
+    # rag = generated answer; article = whole article text, no LLM;
+    # refusal = no relevant chunk, no LLM.
+    mode: Literal["rag", "article", "refusal"] = "rag"
+    guide: Optional[Guide] = None
 
 
 class HealthResponse(BaseModel):

@@ -7,6 +7,7 @@ from langchain_core.documents import Document
 from app.core.config import settings
 from app.services.bm25_store import search as bm25_search
 from app.services.embeddings import embed_query
+from app.services.query_normalize import normalize_query
 from app.services.reranker import rerank, reranker_enabled
 from app.services.vectorstore import similarity_search
 
@@ -43,8 +44,11 @@ def hybrid_search(
 
     Returns [] when no chunk clears ``settings.vector_min_score``. BM25 cannot
     gate relevance on its own: common words give every question some hits.
+    The query is first written the way the law is (abbreviations spelled out,
+    diacritics restored when typed without any; see query_normalize).
     """
     top_k = top_k or settings.top_k
+    query = normalize_query(query)
     use_rerank = reranker_enabled()
     per_branch = max(top_k * 2, settings.rerank_candidates) if use_rerank else top_k * 2
 

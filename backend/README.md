@@ -68,6 +68,17 @@ uvicorn app.main:app --reload --port 8000
 
 API docs: <http://localhost:8000/docs>
 
+### 5. Run the tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+Tests use a small in-memory corpus and no LLM. `test_real_index_catalog`
+also checks the real index when `build/hf-space` exists
+(`python scripts/stage_hf_space.py --out ../build/hf-space`).
+
 ## API endpoints
 
 | Method | Path                          | Description                              |
@@ -79,20 +90,53 @@ API docs: <http://localhost:8000/docs>
 | DELETE | `/api/v1/documents/{source}`  | Remove a document from the index         |
 | POST   | `/api/v1/chat`                | Synchronous Q&A (returns full answer)    |
 | POST   | `/api/v1/chat/stream`         | Streaming Q&A via Server-Sent Events     |
+| GET    | `/api/v1/articles`            | Table of contents: chapters, article titles, missing numbers |
+| GET    | `/api/v1/articles/{n}`        | Whole text of Điều n (404 with a reason if absent) |
+
+Chat requests take an optional `audience`: `worker` (người lao động) or
+`employer` (doanh nghiệp/HR); without it the answer is neutral between both
+sides. The role changes the prompt, adds the articles that role needs for the
+topic (a worker asking about unpaid wages also gets Điều 187 and 190; an
+employer asking about discipline gets Điều 122 and 123) and returns a `guide`:
+a fixed card, not written by the LLM, with where a worker can get help or the
+steps and document contents an employer must follow. Each line of a card names
+its article; `tests/test_role_guide.py` checks the facts against the text
+(`app/services/role_guide.py`).
+
+Before searching, the question is written the way the law is
+(`app/services/query_normalize.py`): abbreviations are spelled out (NLĐ, HĐLĐ,
+BHXH, ko, đc) and a question typed with no diacritics gets them back from the
+indexed text's own word pairs. In a conversation, the search runs on the
+question and on the previous question plus the question, merged by reciprocal
+rank, so "Còn vào ngày lễ thì sao?" keeps its context. Evaluation scripts for
+these are in `docs/eval/` (`eval_routing.py`, `eval_multiturn.py`,
+`eval_robustness.py`).
+
+A question that only names an article ("Điều 35 nói gì?") returns that
+article's text without calling the LLM; the response has `mode: "article"`
+(otherwise `"rag"` or `"refusal"`).
 
 ## Streaming response format (SSE)
 
-The `/chat/stream` endpoint emits these events:
+The `/chat/stream` endpoint emits these events, in this order. When the LLM
+itself refuses, a second `mode` event with `"refusal"` follows the tokens, and
+sources are empty and guide is null:
 
 ```
-event: sources
-data: [{"label": "...", "snippet": "...", ...}, ...]
+event: mode
+data: "rag"
 
 event: token
 data: "Theo "
 
 event: token
 data: "Bộ luật "
+
+event: sources
+data: [{"label": "...", "snippet": "...", "dieu": "35", ...}, ...]
+
+event: guide
+data: {"key": "worker_help", "title": "...", "items": [{"text": "...", "dieu": 190}], "note": "..."}
 
 event: done
 data: {}
