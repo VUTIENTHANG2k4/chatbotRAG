@@ -17,6 +17,10 @@ COPY requirements.txt .
 RUN pip install torch --index-url https://download.pytorch.org/whl/cpu \
     && pip install -r requirements.txt
 
+# WORKDIR was created by root; the app creates data/ and storage/ subfolders at
+# startup (settings.ensure_dirs), so the user must own it.
+RUN chown -R user:user /home/user/app
+
 USER user
 ENV HF_HOME=/home/user/hf \
     HF_EMBED_MODEL=AITeamVN/Vietnamese_Embedding

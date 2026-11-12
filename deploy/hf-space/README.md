@@ -18,4 +18,8 @@ Giao diện: https://legal-rag-three.vercel.app
 - Tìm kiếm: Qdrant (file) + BM25 bigram, RRF, top 8
 - LLM: Gemini (secret `GOOGLE_API_KEY`)
 
-Endpoint: `GET /api/v1/health`, `POST /api/v1/chat`.
+Endpoint: `GET /api/v1/health`, `POST /api/v1/chat`, `POST /api/v1/chat/stream`,
+`GET /api/v1/articles`, `GET /api/v1/articles/{n}`.
+
+- Câu hỏi được chuẩn hóa trước khi tìm (viết tắt, khôi phục dấu khi gõ không dấu)
+- `audience` = `worker` / `employer` / bỏ trống: giọng trả lời, Điều bổ sung theo chủ đề và khung hướng dẫn cố định
