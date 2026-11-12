@@ -31,8 +31,10 @@ Thumbs.db
 # Misc
 *.log
 
-# Agent notes, local Cursor rules, and project docs
+# Agent notes, local agent rules (Claude Code, Cursor), and project docs
 AGENTS.md
+CLAUDE.md
+.claude/
 .cursor/
 docs/
 
