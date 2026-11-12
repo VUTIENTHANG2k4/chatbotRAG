@@ -159,8 +159,6 @@ Các biến cấu hình nằm trong `backend/.env.example`. Hướng dẫn API, 
 
 ## 10. Hạn chế và việc còn mở
 
-- **Từ chối nhầm câu tình huống cụ thể.** Ví dụ "Tôi bị phạt 500 nghìn vì đi muộn…" bị từ chối dù Điều 127 xếp đầu, vì cosine 0,398 thấp hơn ngưỡng 0,45. Cách hỏi chung hơn thì qua được.
 - **Chất lượng mô hình nhỏ.** `qwen2.5:3b` vẫn có lúc thêm lời khuyên không có trong tài liệu hoặc lan man. Khung hỗ trợ cố định bù phần nơi hỗ trợ và thủ tục.
 - **Chỉ một văn bản.** Chưa có nghị định, thông tư hướng dẫn, nên chưa có mẫu văn bản (nội quy, quyết định kỷ luật); khung doanh nghiệp chỉ đưa danh sách nội dung bắt buộc.
-- **Thiếu Điều 76–79** do bản scan thiếu trang.
-- **Chưa có:** chế độ đối chiếu tình huống với điều kiện của từng Điều, metadata hiệu lực văn bản, đánh giá bằng mô hình chấm có hiệu chỉnh (cần quota Gemini).
+
