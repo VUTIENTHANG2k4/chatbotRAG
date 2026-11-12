@@ -16,6 +16,16 @@ SOURCE = "18-vbhn-vpqh.pdf"
 
 
 @pytest.fixture(autouse=True)
+def _empty_answer_cache():
+    """Each test starts without answers stored by another test."""
+    from app.services import answer_cache
+
+    answer_cache.clear()
+    yield
+    answer_cache.clear()
+
+
+@pytest.fixture(autouse=True)
 def _keywords_only_topics(monkeypatch):
     """Unit tests never load the embedding model: topic detection uses keywords."""
     monkeypatch.setattr("app.services.role_guide._knn_topics", lambda q: [])

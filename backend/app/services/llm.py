@@ -43,6 +43,11 @@ def _build_ollama() -> BaseChatModel:
         model=settings.ollama_model,
         base_url=settings.ollama_base_url,
         temperature=0.0,
+        num_ctx=settings.ollama_num_ctx,
+        num_predict=settings.llm_max_tokens,
+        repeat_penalty=settings.ollama_repeat_penalty,
+        keep_alive=settings.ollama_keep_alive,
+        client_kwargs={"timeout": settings.llm_timeout_s},
     )
 
 
@@ -75,6 +80,9 @@ def _build_gemini() -> BaseChatModel:
         streaming=True,
         # RAG answers must follow retrieved text; keep thinking shallow for latency.
         thinking_level="low",
+        # Room for the (low) thinking budget on top of the answer cap.
+        max_output_tokens=settings.llm_max_tokens + 1024,
+        timeout=settings.llm_timeout_s,
     )
 
 

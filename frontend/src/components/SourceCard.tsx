@@ -26,7 +26,11 @@ export default function SourceCard({
   onOpenArticle: (n: number) => void;
 }) {
   const { article, title, body } = splitArticle(source.snippet);
-  const number = source.dieu ? Number(source.dieu) : article ? Number(article.replace(/\D/g, "")) : null;
+  // The backend says which article can be opened; sessions saved before it did
+  // fall back to the snippet heading.
+  const legacy = article ? Number(article.replace(/\D/g, "")) : NaN;
+  const number =
+    source.article !== undefined ? source.article : Number.isInteger(legacy) && legacy > 0 ? legacy : null;
   const meta = [source.title || source.label, source.page != null ? `Trang ${source.page}` : null]
     .filter(Boolean)
     .join(" · ");

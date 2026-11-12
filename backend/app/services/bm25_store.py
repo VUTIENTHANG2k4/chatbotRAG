@@ -118,8 +118,20 @@ def get_corpus_size() -> int:
 
 
 def get_corpus() -> List[Document]:
-    """Every indexed chunk (local pickle or the in-memory copy of Qdrant)."""
-    return list(_load_corpus())
+    """Every indexed chunk (local pickle or the in-memory copy of Qdrant).
+
+    The cached list itself, not a copy: do not modify it. It is replaced, not
+    changed, when the index is rebuilt, so callers can key caches on it
+    (``corpus_key``).
+    """
+    return _load_corpus()
+
+
+def corpus_key(chunks: List[Document]) -> tuple:
+    """Cheap cache key for a corpus list: a rebuilt index is a new list."""
+    if not chunks:
+        return (0,)
+    return (id(chunks), len(chunks), chunks[0].page_content[:80], chunks[-1].page_content[:80])
 
 
 def _matches_filter(doc: Document, filter_metadata: Optional[Dict[str, Any]]) -> bool:

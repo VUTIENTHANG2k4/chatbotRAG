@@ -39,10 +39,12 @@ def hybrid_search(
     query: str,
     top_k: Optional[int] = None,
     filter_metadata: Optional[Dict[str, Any]] = None,
+    min_score: Optional[float] = None,
 ) -> List[Tuple[Document, float]]:
     """Hybrid Search = Vector (Qdrant) + Keyword (BM25) + RRF fusion.
 
-    Returns [] when no chunk clears ``settings.vector_min_score``. BM25 cannot
+    Returns [] when no chunk clears ``min_score`` (default
+    ``settings.vector_min_score``). BM25 cannot
     gate relevance on its own: common words give every question some hits.
     The query is first written the way the law is (abbreviations spelled out,
     diacritics restored when typed without any; see query_normalize).
@@ -57,7 +59,7 @@ def hybrid_search(
         query_vec,
         top_k=per_branch,
         filter_metadata=filter_metadata,
-        score_threshold=settings.vector_min_score or None,
+        score_threshold=(settings.vector_min_score if min_score is None else min_score) or None,
     )
     if not vector_hits:
         return []

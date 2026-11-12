@@ -35,6 +35,23 @@ class Settings(BaseSettings):
     llm_provider: str = "ollama"
     ollama_model: str = "qwen2.5:7b"
     ollama_base_url: str = "http://localhost:11434"
+    # Measured prompt: ~1.5k tokens for 8 chunks, ~2.8k with a role's added
+    # articles and history, plus the answer. 2048 drops the start of the
+    # prompt (the rules); 8192 was ~14x slower on the dev machine.
+    ollama_num_ctx: int = 4096
+    # Unloads after this long idle; reloading costs ~20 s plus a slow first
+    # prompt (~30 s) on the dev machine.
+    ollama_keep_alive: str = "30m"
+    ollama_repeat_penalty: float = 1.1
+    # Output cap. Normal answers are under ~800 tokens (3.3k chars); without a
+    # cap qwen2.5:3b sometimes loops: one golden answer ran 3 h, 147k chars.
+    llm_max_tokens: int = 900
+    # Upper bound for one answer (stream stops, sync call raises).
+    llm_timeout_s: float = 90.0
+    # Load models and caches at startup (services/warmup.py).
+    warmup_on_start: bool = True
+    # Finished first-turn answers kept in memory (services/answer_cache.py); 0 = off.
+    answer_cache_size: int = 256
     # gemini-2.5-flash returns 404 for new API keys; Google points those keys at 3.8.
     gemini_model: str = "gemini-3.8-flash"
     # Loaded from GOOGLE_API_KEY so a local .env works the same as Cloud Run env.
@@ -87,6 +104,14 @@ class Settings(BaseSettings):
     # in-scope top-1 >= 0.531, out-of-scope 0.296-0.625. No chunk above it
     # means the question is out of scope and is refused without calling the LLM.
     vector_min_score: float = 0.45
+    # A follow-up is also searched with the previous question in front. That
+    # joined query lifts off-topic questions too (cosine 0.42-0.55 on
+    # multiturn_set ood_follow, 0.51-0.76 on real follow-ups), so it must
+    # clear this higher bar to let a question past the out-of-scope gate.
+    followup_min_score: float = 0.58
+    # Whole articles added for a role's topic are clipped to this length so
+    # the prompt rules stay inside the model's context.
+    max_supplement_chars: int = 1800
 
     # ── Rerank ────────────────────────────────────────────────────────────
     # none = RRF order. local = cross-encoder via sentence-transformers.

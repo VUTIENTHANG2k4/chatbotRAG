@@ -104,3 +104,29 @@ def test_stream_reports_llm_refusal(client, monkeypatch):
     assert ("sources", "[]") in pairs and ("guide", "null") in pairs
     # Same answer from the non-streaming endpoint.
     assert client.post("/api/v1/chat", json={"question": "Visa Schengen?"}).json()["mode"] == "refusal"
+
+
+def test_stream_stops_a_looping_answer(client, monkeypatch):
+    from langchain_core.documents import Document
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import AIMessage
+
+    loop = "Theo Điều 1 [1], người lao động có quyền được làm việc theo hợp đồng. " * 400
+    doc = Document(page_content="Điều 1. Quyền", metadata={"source": "x.pdf", "dieu": "1"})
+    monkeypatch.setattr(rag, "hybrid_search", lambda *a, **k: [(doc, 0.5)])
+    monkeypatch.setattr(rag, "get_llm", lambda: GenericFakeChatModel(messages=iter([AIMessage(content=loop)])))
+    with client.stream("POST", "/api/v1/chat/stream", json={"question": "Tôi có quyền gì?"}) as r:
+        raw = "".join(r.iter_text())
+    tokens = [json.loads(b.split("\ndata: ", 1)[1]) for b in raw.split("\n\n") if b.startswith("event: token")]
+    text = "".join(tokens)
+    assert len(text) < len(loop) // 10 and raw.rstrip().endswith('event: done\ndata: {}')
+
+
+def test_health_reports_warmup(client, monkeypatch):
+    from app.services import warmup
+
+    monkeypatch.setattr(settings, "warmup_on_start", True)
+    monkeypatch.setitem(warmup._state, "ready", False)
+    assert client.get("/api/v1/health").json()["ready"] is False
+    monkeypatch.setitem(warmup._state, "ready", True)
+    assert client.get("/api/v1/health").json()["ready"] is True

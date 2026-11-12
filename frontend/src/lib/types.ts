@@ -46,6 +46,8 @@ export interface Source {
   snippet: string;
   rrf_score: number;
   dieu?: string | null;
+  /** Article openable in the catalog; null for other documents or lettered articles. */
+  article?: number | null;
 }
 
 export type ArticleAudience = "worker" | "employer" | "general";
@@ -95,4 +97,6 @@ export interface HealthResponse {
   llm_provider: string;
   embed_provider: string;
   total_chunks: number;
+  /** False while the backend loads its models at startup. */
+  ready?: boolean;
 }

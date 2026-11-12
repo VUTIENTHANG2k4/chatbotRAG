@@ -52,6 +52,10 @@ async def lifespan(_: FastAPI):
             rebuild_from_vectorstore()
         except Exception:
             logger.exception("BM25 rebuild from Qdrant failed; keyword search disabled")
+    if settings.warmup_on_start:
+        from app.services.warmup import run_warmup
+
+        threading.Thread(target=run_warmup, daemon=True, name="warmup").start()
     if settings.auto_ingest:
         # Auto-ingest any files already placed in data/ (runs in background, non-blocking)
         threading.Thread(target=_startup_ingest, daemon=True, name="startup-ingest").start()

@@ -19,8 +19,11 @@ class Source(BaseModel):
     chunk_index: Optional[int] = None
     snippet: str
     rrf_score: float
-    # Article number of the chunk, so the UI can open the whole article.
+    # Article number of the chunk as indexed (may carry a letter, e.g. "35a").
     dieu: Optional[str] = None
+    # Article the UI can open in the catalog: set only for whole-numbered
+    # articles of the indexed code, never for another document's "Điều 5".
+    article: Optional[int] = None
 
 
 class GuideItem(BaseModel):
@@ -74,3 +77,5 @@ class HealthResponse(BaseModel):
     llm_provider: str
     embed_provider: str
     total_chunks: int
+    # False while models and caches load at startup (services/warmup.py).
+    ready: bool = True

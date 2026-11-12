@@ -41,12 +41,16 @@ def test_supplements_by_role_and_topic():
 
 
 def test_guide_choice():
-    assert guide_for("worker", [])["key"] == "worker_help"
+    assert guide_for("worker", ["dispute"])["key"] == "worker_help"
+    assert guide_for("worker", ["termination"])["key"] == "worker_help"
+    # Not under a question about annual leave or overtime rates.
+    assert guide_for("worker", []) is None
+    assert guide_for("worker", ["rules"]) is None
     assert guide_for("employer", ["rules"])["key"] == "employer_rules"
     assert guide_for("employer", ["discipline", "termination"])["key"] == "employer_discipline"
     assert guide_for("employer", []) is None
     assert guide_for(None, ["rules"]) is None
-    assert "check" not in guide_for("worker", [])["items"][0]
+    assert "check" not in guide_for("worker", ["dispute"])["items"][0]
 
 
 def test_detect_topics_adds_nearest_examples(monkeypatch):

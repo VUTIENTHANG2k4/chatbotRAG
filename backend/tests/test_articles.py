@@ -111,5 +111,11 @@ def test_catalog_cache_sees_a_change_in_the_middle(monkeypatch, small_corpus):
     monkeypatch.setattr(articles, "get_corpus", lambda: corpus)
     assert "Trả lương đúng hạn" in get_catalog().articles[2].text
     fixed = corpus[2].model_copy(update={"page_content": corpus[2].page_content.replace("đúng hạn", "đủ, đúng hạn")})
-    corpus[2] = fixed
+    corpus = corpus[:2] + [fixed] + corpus[3:]  # a reindex replaces the list
     assert "Trả lương đủ, đúng hạn" in get_catalog().articles[2].text
+
+
+def test_lettered_article_is_not_merged(small_corpus):
+    extra = chunk("2a", "Điều 2a. Điều bổ sung", "Nội dung chèn thêm.", 9)
+    cat = build_catalog(small_corpus + [extra])
+    assert "Nội dung chèn thêm" not in cat.articles[2].text

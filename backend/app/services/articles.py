@@ -8,7 +8,6 @@ tag from its title.
 """
 from __future__ import annotations
 
-import hashlib
 import re
 import threading
 from collections import Counter
@@ -17,7 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from langchain_core.documents import Document
 
-from app.services.bm25_store import get_corpus
+from app.services.bm25_store import corpus_key, get_corpus
 
 # Official chapter titles for documents whose scanned headings OCR badly.
 # Keyed by source file, then roman numeral.
@@ -171,7 +170,8 @@ def build_catalog(chunks: List[Document], source: Optional[str] = None) -> Catal
         meta = c.metadata or {}
         if meta.get("source") != source:
             continue
-        m = re.match(r"\d+", str(meta.get("dieu") or ""))
+        # Whole numbers only: an inserted "Điều 35a" must not merge into 35.
+        m = re.fullmatch(r"\d+", str(meta.get("dieu") or "").strip())
         if not m:
             continue
         by_article.setdefault(int(m.group()), []).append(c)
@@ -228,11 +228,7 @@ def missing_message(number: int, catalog: Catalog) -> str:
 def get_catalog() -> Catalog:
     """Catalog of the indexed document, rebuilt when any chunk changes."""
     chunks = get_corpus()
-    digest = hashlib.blake2b(digest_size=16)
-    for c in chunks:
-        digest.update(c.page_content.encode("utf-8"))
-        digest.update(str(c.metadata.get("source")).encode("utf-8"))
-    key = (len(chunks), digest.hexdigest())
+    key = corpus_key(chunks)
     with _cache_lock:
         if _cache["key"] != key:
             _cache["catalog"] = build_catalog(chunks)

@@ -33,9 +33,17 @@ export default function Home() {
 
   // Render Free sleeps; the first health call also wakes it up.
   useEffect(() => {
-    fetchHealth()
-      .then(setHealth)
-      .catch(() => setHealthFailed(true));
+    // While the backend warms up its models, check again until it is ready.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = () =>
+      fetchHealth()
+        .then((h) => {
+          setHealth(h);
+          if (h.ready === false) timer = setTimeout(poll, 3000);
+        })
+        .catch(() => setHealthFailed(true));
+    poll();
+    return () => clearTimeout(timer);
   }, []);
 
   // Khởi tạo từ localStorage một lần (client-only)

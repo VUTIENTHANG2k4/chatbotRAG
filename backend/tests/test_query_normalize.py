@@ -33,3 +33,12 @@ def test_question_with_any_diacritic_is_left_alone(law):
 
 def test_unknown_words_stay_as_typed(law):
     assert qn.restore_diacritics("Visa Schengen") == "Visa Schengen"
+
+
+def test_shorthand_in_unaccented_question_keeps_restoration(law):
+    assert qn.normalize_query("nld phai bao truoc bao nhieu ngay") == (
+        "người lao động phải báo trước bao nhiêu ngày")
+
+
+def test_point_k_of_a_clause_is_not_expanded():
+    assert qn.expand_abbreviations("Điểm k khoản 1 Điều 125") == "Điểm k khoản 1 Điều 125"

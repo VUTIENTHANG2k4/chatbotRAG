@@ -16,6 +16,7 @@ import json
 import logging
 import re
 import threading
+import time
 import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -57,6 +58,9 @@ def topics_of(question: str) -> List[str]:
 # recall from 0.29 to 0.86 (dispute) and from 0 to 0.75 (termination).
 _EXAMPLES_FILE = Path(__file__).with_name("topic_examples.json")
 KNN_K = 3
+# After a failure to embed the examples (provider down, out of credit), wait
+# before trying again instead of re-sending 60 texts on every request.
+_KNN_RETRY_SECONDS = 300
 _knn_lock = threading.Lock()
 _knn: Dict[str, Any] = {}
 
@@ -68,8 +72,14 @@ def _knn_topics(question: str) -> List[str]:
 
     with _knn_lock:
         if "matrix" not in _knn:
-            examples = json.loads(_EXAMPLES_FILE.read_text(encoding="utf-8"))["examples"]
-            m = np.array(embed_texts([e["q"] for e in examples]), dtype=float)
+            if time.monotonic() < _knn.get("retry_at", 0.0):
+                raise RuntimeError("topic examples failed recently")
+            try:
+                examples = json.loads(_EXAMPLES_FILE.read_text(encoding="utf-8"))["examples"]
+                m = np.array(embed_texts([e["q"] for e in examples]), dtype=float)
+            except Exception:
+                _knn["retry_at"] = time.monotonic() + _KNN_RETRY_SECONDS
+                raise
             _knn["matrix"] = m / np.linalg.norm(m, axis=1, keepdims=True)
             _knn["labels"] = [set(e["topics"]) for e in examples]
     q = np.array(embed_query(question), dtype=float)
@@ -273,10 +283,15 @@ _EMPLOYER_GUIDE_BY_TOPIC = [
 ]
 
 
+# Topics where a worker's rights may be at stake: the help card fits these,
+# not a question about annual leave or overtime pay rates.
+_WORKER_HELP_TOPICS = {"dispute", "discipline", "termination"}
+
+
 def guide_for(audience: Optional[str], topics: List[str]) -> Optional[Dict[str, Any]]:
     """Card to show under a generated answer, or None."""
     if audience == WORKER:
-        return GUIDES["worker_help"].to_dict()
+        return GUIDES["worker_help"].to_dict() if _WORKER_HELP_TOPICS & set(topics) else None
     if audience == EMPLOYER:
         for topic, key in _EMPLOYER_GUIDE_BY_TOPIC:
             if topic in topics:

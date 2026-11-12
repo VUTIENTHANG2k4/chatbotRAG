@@ -11,7 +11,8 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
 from app.core.config import settings
-from app.services.hybrid_search import hybrid_search
+from app.services.hybrid_search import hybrid_search, reciprocal_rank_fusion
+from app.services import answer_cache
 from app.services.llm import get_llm
 from app.services.query_normalize import normalize_query
 from app.services.role_guide import detect_topics, guide_for, supplement_articles
@@ -91,7 +92,8 @@ def _prompt(audience: Optional[str]) -> ChatPromptTemplate:
     ])
 
 
-_PROMPT = _prompt(None)
+# One prompt per role, built once.
+_PROMPTS = {audience: _prompt(audience) for audience in _AUDIENCE_RULES}
 
 # "Điều 35", "Điều 35 nói gì?", "xem điều 35", "toàn văn Điều 35 BLLĐ".
 # A question with more in it ("Điều 35 khoản 1 báo trước bao lâu?") goes to RAG.
@@ -143,6 +145,7 @@ def _article_answer(number: int) -> Optional[Dict[str, Any]]:
         "snippet": truncate_text(article.text, 300),
         "rrf_score": 1.0,
         "dieu": str(article.number),
+        "article": article.number,
     }
     return {"answer": answer, "sources": [source], "mode": "article"}
 
@@ -155,7 +158,16 @@ def _article_doc(number: int) -> Optional[Document]:
     if article is None:
         return None
     meta = {**article.meta, "dieu": str(number), "page": article.pages[0] if article.pages else article.meta.get("page")}
-    return Document(page_content=f"Điều {number}. {article.title}\n{article.text}", metadata=meta)
+    return Document(page_content=f"Điều {number}. {article.title}\n{_clip(article.text)}", metadata=meta)
+
+
+def _clip(text: str, limit: Optional[int] = None) -> str:
+    """Cut a long article at a line break before ``limit`` characters."""
+    limit = limit or settings.max_supplement_chars
+    if len(text) <= limit:
+        return text
+    cut = text.rfind("\n", 0, limit)
+    return text[: cut if cut > limit // 2 else limit].rstrip() + "\n[…]"
 
 
 def _topics(question: str, audience: Optional[str]) -> List[str]:
@@ -179,21 +191,28 @@ def _search(
     """Hybrid search. In a conversation, also search with the previous question
     in front and merge both lists by reciprocal rank: a follow-up such as
     "Còn vào ngày lễ thì sao?" keeps its context, and a question on a new topic
-    keeps its own hits. Turn-2 retrieval 5/15 -> 14/15 on follow-ups, 5/5 on
-    topic changes (docs/eval/eval_multiturn.py).
+    keeps its own hits (docs/eval/eval_multiturn.py).
+
+    The joined query must clear ``settings.followup_min_score``, higher than
+    the normal gate: the previous question's words would otherwise carry an
+    off-topic follow-up ("Thời tiết hôm nay?") past the out-of-scope gate.
+    Each part is normalized on its own, so an unaccented follow-up after an
+    accented question still gets its diacritics back.
     """
+    own = hybrid_search(question, top_k=top_k, filter_metadata=filter_metadata)
     prev = _previous_question(chat_history)
     if not prev:
-        return hybrid_search(question, top_k=top_k, filter_metadata=filter_metadata)
-    scores: Dict[Tuple[Any, ...], float] = {}
-    docs: Dict[Tuple[Any, ...], Document] = {}
-    for query in (question, f"{prev} {question}"):
-        for rank, (doc, _) in enumerate(hybrid_search(query, top_k=top_k, filter_metadata=filter_metadata)):
-            key = (doc.metadata.get("source"), doc.metadata.get("chunk_index"), doc.page_content[:80])
-            scores[key] = scores.get(key, 0.0) + 1.0 / (60 + rank)
-            docs.setdefault(key, doc)
-    best = sorted(scores, key=scores.__getitem__, reverse=True)[:top_k]
-    return [(docs[k], round(scores[k], 4)) for k in best]
+        return own
+    joined = hybrid_search(
+        f"{normalize_query(prev)} {normalize_query(question)}",
+        top_k=top_k,
+        filter_metadata=filter_metadata,
+        min_score=settings.followup_min_score,
+    )
+    if not own and not joined:
+        return []
+    fused = reciprocal_rank_fusion([[d for d, _ in own], [d for d, _ in joined]])
+    return [(d, round(s, 4)) for d, s in fused[:top_k]]
 
 
 def _retrieve(
@@ -205,12 +224,23 @@ def _retrieve(
     chat_history: Optional[List[Dict[str, str]]] = None,
 ) -> List[Tuple[Document, float]]:
     """Search, plus the articles the role needs for this topic (see role_guide)."""
-    docs = _search(question, top_k, filter_metadata, chat_history)
+    docs = _dedupe(_search(question, top_k, filter_metadata, chat_history))
     if not docs or filter_metadata:
         return docs
     present = [int(d.metadata["dieu"]) for d, _ in docs if str(d.metadata.get("dieu") or "").isdigit()]
     extra = [_article_doc(n) for n in supplement_articles(audience, topics, present)]
     return docs + [(d, 0.0) for d in extra if d is not None]
+
+
+def _dedupe(docs_with_scores: List[Tuple[Document, float]]) -> List[Tuple[Document, float]]:
+    """Drop repeated chunks once, so context [n] and source card n stay the same chunk."""
+    seen, out = set(), []
+    for doc, score in docs_with_scores:
+        key = (doc.metadata.get("source"), doc.metadata.get("chunk_index"), doc.page_content)
+        if key not in seen:
+            seen.add(key)
+            out.append((doc, score))
+    return out
 
 
 def _build_context(docs_with_scores: List[Tuple[Document, float]]) -> str:
@@ -222,14 +252,14 @@ def _build_context(docs_with_scores: List[Tuple[Document, float]]) -> str:
 
 
 def _docs_to_sources(docs_with_scores: List[Tuple[Document, float]]) -> List[Dict[str, Any]]:
+    """One source card per context item, in the same order as the [n] numbers."""
+    from app.services.articles import get_catalog
+
+    catalog_source = get_catalog().source
     sources = []
-    seen = set()
     for doc, score in docs_with_scores:
         meta = doc.metadata
-        key = (meta.get("source", ""), meta.get("page"), doc.page_content[:80])
-        if key in seen:
-            continue
-        seen.add(key)
+        dieu = str(meta.get("dieu") or "").strip()
         sources.append({
             "label": format_source_label(meta),
             "source": meta.get("source", ""),
@@ -240,7 +270,9 @@ def _docs_to_sources(docs_with_scores: List[Tuple[Document, float]]) -> List[Dic
             "chunk_index": meta.get("chunk_index"),
             "snippet": truncate_text(doc.page_content, 300),
             "rrf_score": round(score, 4),
-            "dieu": meta.get("dieu") or None,
+            "dieu": dieu or None,
+            # Openable in the article catalog: a whole number from the indexed code.
+            "article": int(dieu) if dieu.isdigit() and meta.get("source") == catalog_source else None,
         })
     return sources
 
@@ -255,6 +287,19 @@ def _to_messages(history: Optional[List[Dict[str, str]]]):
         else:
             msgs.append(AIMessage(content=m["content"]))
     return msgs
+
+
+# The last 120 characters seen 5 times (non-overlapping) means the model is
+# repeating itself. Legal text repeats shorter phrases (60 chars x4 flagged 4
+# real golden answers), so the window is long.
+_LOOP_TAIL = 120
+_LOOP_REPEATS = 5
+
+
+def is_looping(text: str) -> bool:
+    """The answer repeats its own last sentence: small models sometimes loop."""
+    tail = text[-_LOOP_TAIL:].strip()
+    return len(tail) >= _LOOP_TAIL // 2 and text.count(tail) >= _LOOP_REPEATS
 
 
 def is_refusal(answer: str) -> bool:
@@ -283,28 +328,50 @@ def ask(
     mode: "article" (whole article, no LLM), "refusal" (no relevant chunk, no
     LLM) or "rag".
     """
-    number = _lookup_number(question)
+    # Lookup serves the indexed code only, so not when a filter picks other documents.
+    number = _lookup_number(question) if not filter_metadata else None
     article = _article_answer(number) if number is not None else None
     if article is not None:
         return {**article, "query": question}
 
     top_k = top_k or settings.top_k
+    key = cache_key(question, top_k, chat_history, filter_metadata, audience)
+    cached = answer_cache.get(key) if key else None
+    if cached is not None:
+        return {**cached, "query": question}
+
     topics = _topics(question, audience)
     docs_with_scores = _retrieve(question, top_k, filter_metadata, audience, topics, chat_history)
     if not docs_with_scores:
         return {"answer": REFUSAL_ANSWER, "sources": [], "query": question, "mode": "refusal"}
 
-    chain = _prompt(audience) | get_llm() | StrOutputParser()
+    chain = _PROMPTS.get(audience, _PROMPTS[None]) | get_llm() | StrOutputParser()
     answer = chain.invoke(_inputs(question, _build_context(docs_with_scores), chat_history))
     if is_refusal(answer):
-        return {"answer": answer, "sources": [], "query": question, "mode": "refusal"}
-    return {
-        "answer": answer,
-        "sources": _docs_to_sources(docs_with_scores),
-        "query": question,
-        "mode": "rag",
-        "guide": guide_for(audience, topics),
-    }
+        result = {"answer": answer, "sources": [], "mode": "refusal", "guide": None}
+    elif is_looping(answer):
+        # Never store an answer the model looped on.
+        return {"answer": answer, "sources": _docs_to_sources(docs_with_scores), "query": question,
+                "mode": "rag", "guide": guide_for(audience, topics)}
+    else:
+        result = {"answer": answer, "sources": _docs_to_sources(docs_with_scores), "mode": "rag",
+                  "guide": guide_for(audience, topics)}
+    if key:
+        answer_cache.put(key, result)
+    return {**result, "query": question}
+
+
+def cache_key(
+    question: str,
+    top_k: int,
+    chat_history: Optional[List[Dict[str, str]]],
+    filter_metadata: Optional[Dict[str, Any]],
+    audience: Optional[str],
+) -> Optional[Tuple[Any, ...]]:
+    """Cache key for a first-turn question; None for follow-ups (never cached)."""
+    if _previous_question(chat_history):
+        return None
+    return answer_cache.make_key(question, audience, top_k, filter_metadata)
 
 
 async def _single(text: str) -> AsyncIterator[str]:
@@ -321,14 +388,22 @@ async def ask_stream_async(
     """Async streaming variant for FastAPI SSE endpoints. Returns (tokens, sources, mode, guide).
 
     The caller sends sources and the role guide after the answer and drops
-    both on a refusal (see ``is_refusal``).
+    both on a refusal (see ``is_refusal``). A cached first-turn answer comes
+    back as one token; the caller stores a finished answer with
+    ``remember_answer``.
     """
-    number = _lookup_number(question)
+    # Normalizing may build the word model on first use: keep it off the event loop.
+    number = await run_in_threadpool(_lookup_number, question) if not filter_metadata else None
     result = await run_in_threadpool(_article_answer, number) if number is not None else None
     if result is not None:
         return _single(result["answer"]), result["sources"], "article", None
 
     top_k = top_k or settings.top_k
+    key = await run_in_threadpool(cache_key, question, top_k, chat_history, filter_metadata, audience)
+    cached = answer_cache.get(key) if key else None
+    if cached is not None:
+        return _single(cached["answer"]), cached["sources"], cached["mode"], cached.get("guide")
+
     topics = await run_in_threadpool(_topics, question, audience)
     docs_with_scores = await run_in_threadpool(
         _retrieve, question, top_k, filter_metadata, audience, topics, chat_history
@@ -336,6 +411,25 @@ async def ask_stream_async(
     if not docs_with_scores:
         return _single(REFUSAL_ANSWER), [], "refusal", None
 
-    chain = _prompt(audience) | get_llm() | StrOutputParser()
+    chain = _PROMPTS.get(audience, _PROMPTS[None]) | get_llm() | StrOutputParser()
     stream = chain.astream(_inputs(question, _build_context(docs_with_scores), chat_history))
     return stream, _docs_to_sources(docs_with_scores), "rag", guide_for(audience, topics)
+
+
+def remember_answer(
+    question: str,
+    top_k: Optional[int],
+    chat_history: Optional[List[Dict[str, str]]],
+    filter_metadata: Optional[Dict[str, Any]],
+    audience: Optional[str],
+    answer: str,
+    sources: List[Dict[str, Any]],
+    mode: str,
+    guide: Optional[Dict[str, Any]],
+) -> None:
+    """Store a streamed answer that finished normally (not cut, not a lookup)."""
+    if mode not in ("rag", "refusal") or not answer or is_looping(answer):
+        return
+    key = cache_key(question, top_k or settings.top_k, chat_history, filter_metadata, audience)
+    if key:
+        answer_cache.put(key, {"answer": answer, "sources": sources, "mode": mode, "guide": guide})

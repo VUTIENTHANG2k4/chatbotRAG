@@ -229,7 +229,9 @@ export default function SessionSidebar({
 
 function ServerStatus({ health, failed }: { health: HealthResponse | null; failed: boolean }) {
   const [dot, text] = health
-    ? ["bg-green-600", `${health.total_chunks} đoạn · sẵn sàng`]
+    ? health.ready === false
+      ? ["bg-amber-500 animate-pulse", "Đang nạp mô hình…"]
+      : ["bg-green-600", `${health.total_chunks} đoạn · sẵn sàng`]
     : failed
       ? ["bg-amber-500", "Máy chủ chưa phản hồi"]
       : ["bg-ink-3 animate-pulse", "Đang kết nối máy chủ…"];
