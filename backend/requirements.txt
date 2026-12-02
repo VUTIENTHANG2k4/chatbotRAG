@@ -22,6 +22,7 @@ qdrant-client>=1.11.0
 
 # ── Embeddings (local) ─────────────────────────────────
 sentence-transformers>=3.0.0
+onnxruntime>=1.20.0
 # Word segmentation for vietnamese-sbert (EMBED_WORD_SEGMENT=true)
 pyvi>=0.1.1
 # torch CPU-only — installed via Dockerfile with --index-url to avoid pulling CUDA wheels

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 from typing import List
 
 from langchain_core.embeddings import Embeddings
@@ -14,12 +15,15 @@ logger = get_logger(__name__)
 def get_embedding_model(provider: str | None = None) -> Embeddings:
     """Return a LangChain Embeddings instance.
 
-    provider: "huggingface" (local) | "hf-inference" (same model, remote) | "openai"
+    provider: "huggingface" (local) | "hf-inference" (same model, remote)
+              | "onnx" (same model, int8 ONNX, no torch) | "openai"
     """
     provider = (provider or settings.embed_provider).lower()
 
     if provider in ("huggingface", "hf"):
         return _get_hf_embeddings()
+    if provider == "onnx":
+        return _get_onnx_embeddings()
     if provider in ("hf-inference", "huggingface-api"):
         return _get_hf_inference_embeddings()
     if provider == "openai":
@@ -94,6 +98,99 @@ def _get_hf_inference_embeddings() -> Embeddings:
         model=settings.hf_embed_model,
         token=settings.hf_token,
     )
+
+
+class OnnxSbertEmbeddings(Embeddings):
+    """vietnamese-sbert as ONNX: PhoBERT BPE + mean pooling + L2 norm.
+
+    Vectors match sentence-transformers (cosine ~0.997 for the int8 file), so the
+    existing Qdrant index stays valid. Fits Render free (512 MB) without torch.
+    """
+
+    def __init__(self, model_dir: Path, model_file: str, threads: int = 1) -> None:
+        import onnxruntime as ort
+
+        from app.utils.phobert_bpe import PhobertBPE
+
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = max(1, threads)
+        opts.inter_op_num_threads = 1
+        opts.enable_cpu_mem_arena = False
+        self._session = ort.InferenceSession(
+            str(model_dir / model_file), opts, providers=["CPUExecutionProvider"]
+        )
+        self._tokenizer = PhobertBPE(model_dir)
+        _release_freed_memory()
+
+    def _embed(self, texts: List[str], batch_size: int = 16) -> List[List[float]]:
+        import numpy as np
+
+        out: List[List[float]] = []
+        for start in range(0, len(texts), batch_size):
+            encoded = [self._tokenizer.encode(t) for t in texts[start : start + batch_size]]
+            width = max(map(len, encoded))
+            ids = np.full((len(encoded), width), self._tokenizer.PAD, dtype=np.int64)
+            mask = np.zeros((len(encoded), width), dtype=np.int64)
+            for row, seq in enumerate(encoded):
+                ids[row, : len(seq)] = seq
+                mask[row, : len(seq)] = 1
+            hidden = self._session.run(None, {"input_ids": ids, "attention_mask": mask})[0]
+            weights = mask[..., None].astype(np.float32)
+            pooled = (hidden * weights).sum(axis=1) / np.maximum(weights.sum(axis=1), 1e-9)
+            out.extend(_coerce_sentence_vectors(pooled, len(encoded)))
+        return out
+
+    def embed_documents(self, texts: List[str]) -> List[List[float]]:
+        return self._embed(texts) if texts else []
+
+    def embed_query(self, text: str) -> List[float]:
+        return self._embed([text])[0]
+
+
+def _release_freed_memory() -> None:
+    """Return memory freed while loading the model to the OS (glibc only).
+
+    Loading the ONNX file leaves ~100 MB of freed heap that glibc keeps; on a
+    512 MB host that headroom matters.
+    """
+    import sys
+
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        import ctypes
+
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except OSError:
+        pass
+
+
+def _ensure_onnx_model() -> Path:
+    model_dir = Path(settings.onnx_model_dir)
+    if (model_dir / settings.onnx_model_file).exists():
+        return model_dir
+    if not settings.onnx_model_repo:
+        raise FileNotFoundError(
+            f"Không thấy {model_dir / settings.onnx_model_file}. Chạy "
+            "scripts/export_onnx_embedding.py hoặc đặt ONNX_MODEL_REPO."
+        )
+    from huggingface_hub import snapshot_download
+
+    logger.info("Downloading ONNX embedding model from %s", settings.onnx_model_repo)
+    snapshot_download(
+        repo_id=settings.onnx_model_repo,
+        local_dir=str(model_dir),
+        allow_patterns=[settings.onnx_model_file, "vocab.txt", "bpe.codes", "added_tokens.json"],
+        token=settings.hf_token or None,
+    )
+    return model_dir
+
+
+@lru_cache(maxsize=1)
+def _get_onnx_embeddings() -> Embeddings:
+    model_dir = _ensure_onnx_model()
+    logger.info("Loading ONNX embedding model: %s", model_dir / settings.onnx_model_file)
+    return OnnxSbertEmbeddings(model_dir, settings.onnx_model_file, settings.onnx_threads)
 
 
 @lru_cache(maxsize=1)

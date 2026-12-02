@@ -59,6 +59,7 @@ class Settings(BaseSettings):
 
     # ── Embeddings (default: HuggingFace local) ──────────────────────────
     # huggingface = local sentence-transformers. hf-inference = same model via API.
+    # onnx = same model as int8 ONNX on CPU, no torch (scripts/export_onnx_embedding.py).
     embed_provider: str = "huggingface"
     hf_embed_model: str = "keepitreal/vietnamese-sbert"
     hf_device: str = "cpu"
@@ -66,6 +67,12 @@ class Settings(BaseSettings):
     # PhoBERT-based models (vietnamese-sbert) are trained on word-segmented text
     # ("hợp_đồng lao_động"). Changing this needs a reindex: vectors must match.
     embed_word_segment: bool = False
+    # EMBED_PROVIDER=onnx: model dir with model file + vocab.txt + bpe.codes.
+    # If the file is missing and onnx_model_repo is set, it is downloaded from the Hub.
+    onnx_model_dir: Path = BASE_DIR / "storage" / "models" / "vietnamese-sbert-onnx"
+    onnx_model_file: str = "model_q8.onnx"
+    onnx_model_repo: str = ""
+    onnx_threads: int = 1
 
     # ── Storage paths ─────────────────────────────────────────────────────
     data_dir: Path = BASE_DIR / "data"
